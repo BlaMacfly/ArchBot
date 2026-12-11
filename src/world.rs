@@ -163,6 +163,10 @@ pub struct SelfView {
     pub junk_items: u32,
     /// Effets durables qu'il porte (renforcements…).
     pub effects: Vec<ActiveEffect>,
+    /// État de l'équipement porté : la plus basse part de durabilité restante (0 à 1) des objets qui s'usent ; 1 sans
+    /// objet usé. `repair_cost` : prix de leur réparation, sans la taxe.
+    pub gear_condition: f64,
+    pub repair_cost: u64,
 }
 
 impl Default for SelfView {
@@ -197,6 +201,8 @@ impl Default for SelfView {
             skill_points: 0,
             junk_items: 0,
             effects: Vec::new(),
+            gear_condition: 1.0,
+            repair_cost: 0,
         }
     }
 }
@@ -358,6 +364,8 @@ pub struct Perception<'a> {
     pub hunting_grounds: Vec<Pos>,
     /// Marchand le plus proche qui vend une potion de vie à la mesure du bot (s'il y en a un à distance de voyage).
     pub merchant: Option<MerchantView>,
+    /// Réparateur le plus proche (forgeron… : où l'aborder), à distance de voyage.
+    pub repairer: Option<Pos>,
 }
 
 /// Un marchand vu par le moteur : où l'aborder, et le prix d'une potion de vie à la mesure du bot (sans la taxe).
@@ -381,6 +389,7 @@ impl<'a> Perception<'a> {
             real_player_near: true,
             hunting_grounds: Vec::new(),
             merchant: None,
+            repairer: None,
         }
     }
 
@@ -423,6 +432,8 @@ pub enum Action {
     /// Chez le marchand à portée : vendre les objets sans usage, puis acheter ces nombres de potions de vie et de
     /// mana au plus (l'hôte applique prix, taxe et place dans le sac).
     Shop { hp_potions: u32, mp_potions: u32 },
+    /// Chez le réparateur à portée : faire réparer l'équipement porté usé (l'hôte applique prix, taxe et règles).
+    Repair,
     /// Trace pour le journal de l'hôte (mode debug).
     Note(String),
 }
@@ -446,6 +457,7 @@ impl Action {
             Action::PartyInvite(_) => "party_invite",
             Action::PartyLeave => "party_leave",
             Action::Shop { .. } => "shop",
+            Action::Repair => "repair",
             Action::Note(_) => "note",
         }
     }

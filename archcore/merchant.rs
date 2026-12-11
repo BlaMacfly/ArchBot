@@ -91,7 +91,7 @@ impl Merchants {
 
 /// Point où aborder un PNJ : sa position si le sol y est praticable, sinon le plus proche point praticable à 150, 300
 /// ou 450 unités autour (le PNJ reste à portée de commerce).
-fn approach(ctx: &WorldCtx, npc: &Npc) -> Option<Pos> {
+pub fn approach(ctx: &WorldCtx, npc: &Npc) -> Option<Pos> {
     let (x, z) = (npc.pos.x as f64, npc.pos.z as f64);
     if !ctx.map.is_blocked(x, z) {
         return Some(to_pos(npc.pos));

@@ -85,6 +85,7 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
     let party_members: Vec<u32> = party.as_ref().map(|pt| pt.members.clone()).unwrap_or_default();
     let f = &p.factors;
     let (exp_next, exp_total) = experience(&ctx.level_exp, p.ch.level, p.ch.exp);
+    let (gear_condition, repair_cost) = super::repairs::condition(ctx, p);
     let me = SelfView {
         id: cid,
         name: p.ch.name.clone(),
@@ -115,6 +116,8 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
         skill_points: f.dirt[skills::DIRT_SKILL_POINT],
         junk_items: super::merchant::junk(ctx, st, sid).len() as u32,
         effects: effects(p),
+        gear_condition,
+        repair_cost,
     };
     let mut out = Perception::new(now, me, terrain);
     // Monstres visibles (vivants ou cadavres) à portée de perception, avec leurs agresseurs réels.

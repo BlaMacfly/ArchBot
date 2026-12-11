@@ -6,7 +6,7 @@ mod common;
 use archbot::ai::brain::Order;
 use archbot::commands::Command;
 use archbot::world::*;
-use archbot::{BotConfig, BotState, Brain};
+use archbot::{BotConfig, BotState, Brain, Errand};
 use common::*;
 
 fn cfg() -> BotConfig {
@@ -437,4 +437,49 @@ fn soutien_des_allies_desactive() {
     assert_eq!((sim.master_heals, sim.master_buffs), (0, 0));
     assert_eq!(sim.master.as_ref().unwrap().hp, 30);
     assert!(brain.stats.buffs >= 1, "renforcement sur soi gardé");
+}
+
+/// Réparation : l'équipement s'use en chassant ; sous 20 %, le bot va chez le réparateur, paie, puis retourne chasser.
+#[test]
+fn reparation_puis_retour_a_la_chasse() {
+    let mut sim = monde_avec_marchand();
+    sim.me.hp_potions = 20;
+    sim.repairer = Some(Pos::new(-10_000.0, 0.0, 2000.0));
+    sim.wear_per_hit = 0.02;
+    let mut brain = Brain::new(25);
+    sim.run(&mut brain, &cfg(), 400.0, 0.5);
+    assert!(sim.repairs >= 1, "réparation faite : {:?} ; trace : {:?}", brain.stats, sim.trace);
+    assert_eq!(brain.stats.repairs, sim.repairs, "chaque passage demandé est fait à portée");
+    assert!(sim.me.money < 1000, "réparation payée : {}", sim.me.money);
+    let camp = brain.camp().expect("terrain de chasse");
+    let kills_after = brain.stats.kills;
+    sim.run(&mut brain, &cfg(), 200.0, 0.5);
+    assert!(brain.stats.kills > kills_after, "chasse reprise : {:?}", brain.stats);
+    assert!(sim.me.pos.dist2d(camp) <= 6000.0, "de retour sur son terrain : {:?}", sim.me.pos);
+    assert_eq!(brain.stats.shop_visits, 0, "pas de course chez le marchand sans besoin");
+    assert!(brain.status_line().contains("chez le réparateur"));
+}
+
+/// Réparation : pas de course sans de quoi payer, sac plein, ou option désactivée ; équipement encore bon, pas de course.
+#[test]
+fn reparation_pas_de_course_inutile() {
+    let cases: [(&str, f64, u64, u32, BotConfig); 4] = [
+        ("équipement encore bon", 0.5, 1000, 20, cfg()),
+        ("pas de quoi payer", 0.1, 100, 20, cfg()),
+        ("sac plein", 0.1, 1000, 0, cfg()),
+        ("option désactivée", 0.1, 1000, 20, BotConfig { repairs: false, ..cfg() }),
+    ];
+    for (why, condition, money, free, c) in cases {
+        let mut sim = monde_avec_marchand();
+        sim.me.hp_potions = 20;
+        sim.repairer = Some(Pos::new(-10_000.0, 0.0, 2000.0));
+        sim.me.gear_condition = condition;
+        sim.me.repair_cost = 900;
+        sim.me.money = money;
+        sim.me.free_slots = free;
+        let mut brain = Brain::new(26);
+        sim.run(&mut brain, &c, 120.0, 0.5);
+        assert_eq!(brain.stats.repairs, 0, "{why}");
+        assert!(brain.errand_kind() != Some(Errand::Repair), "{why}");
+    }
 }

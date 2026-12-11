@@ -77,6 +77,8 @@ pub struct BrainStats {
     pub relocations: u32,
     /// Passages chez un marchand (vente du butin, achat de potions).
     pub shop_visits: u32,
+    /// Passages chez un réparateur.
+    pub repairs: u32,
     /// Soins lancés sur un allié, renforcements lancés (sur soi ou un allié).
     pub ally_heals: u32,
     pub buffs: u32,
@@ -155,14 +157,24 @@ pub struct Brain {
     refused: Vec<(Pos, Instant)>,
     /// Course chez le marchand en cours (où l'aborder), son début, ses étapes manquées, et la prochaine permise.
     errand: Option<Pos>,
+    errand_kind: Errand,
     errand_since: Option<Instant>,
     errand_fails: u32,
+    /// Prochaine course permise, chez le marchand et chez le réparateur.
     next_errand: Option<Instant>,
+    next_repair: Option<Instant>,
     /// Soins et renforcements récents (compétence, cible, jusqu'à quand ne pas les relancer).
     support_tries: Vec<(u32, EntityId, Instant)>,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
     progress: Option<(i32, u64)>,
     rng: StdRng,
+}
+
+/// Motif d'une course : marchand (potions, butin) ou réparateur (équipement usé).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Errand {
+    Shop,
+    Repair,
 }
 
 /// Facteur d'exploration au plus (× ExploreRadius).
@@ -199,9 +211,11 @@ impl Brain {
             travel_fails: 0,
             refused: Vec::new(),
             errand: None,
+            errand_kind: Errand::Shop,
             errand_since: None,
             errand_fails: 0,
             next_errand: None,
+            next_repair: None,
             support_tries: Vec::new(),
             progress: None,
             rng: StdRng::seed_from_u64(seed),
@@ -218,9 +232,14 @@ impl Brain {
         self.travel
     }
 
-    /// Marchand vers lequel le bot se rend, s'il y en a un.
+    /// Marchand ou réparateur vers lequel le bot se rend, s'il y en a un.
     pub fn errand(&self) -> Option<Pos> {
         self.errand
+    }
+
+    /// Motif de la course en cours.
+    pub fn errand_kind(&self) -> Option<Errand> {
+        self.errand.map(|_| self.errand_kind)
     }
 
     /// Facteur courant du rayon d'exploration.
@@ -325,7 +344,7 @@ impl Brain {
             Mode::Companion(c) => format!("compagnon de {} ({}, {})", c.master_name, c.stance.name(), match c.order { Order::Follow => "suit".to_string(), Order::Stay(_) => "reste".to_string() }),
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} passage(s) chez le marchand{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} passage(s) chez le marchand et {} chez le réparateur{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -336,6 +355,7 @@ impl Brain {
             self.stats.relocations,
             self.travel.map(|t| format!(" (en route vers {:.0}, {:.0})", t.x, t.z)).unwrap_or_default(),
             self.stats.shop_visits,
+            self.stats.repairs,
             if self.errand.is_some() { " (en route)" } else { "" },
             self.stats.ally_heals,
             self.stats.buffs,
@@ -442,8 +462,9 @@ impl Brain {
 
         // Potions presque épuisées ou sac plein : course chez le marchand (plus de nouvelle proie en route).
         if threat.count == 0 && self.target.is_none() && !p.me.in_combat {
-            if let Some(m) = self.wants_errand(p, cfg) {
+            if let Some((m, kind)) = self.wants_errand(p, cfg) {
                 self.errand = Some(m);
+                self.errand_kind = kind;
                 self.errand_since = Some(now);
                 self.errand_fails = 0;
                 self.nav.clear();
@@ -753,10 +774,19 @@ impl Brain {
                 if p.me.moving() {
                     out.push(Action::Stop);
                 }
-                let hp = cfg.potion_stock.saturating_sub(p.me.hp_potions);
-                let mp = if p.me.class == ClassKind::Caster { (cfg.potion_stock / 2).saturating_sub(p.me.mp_potions) } else { 0 };
-                out.push(Action::Shop { hp_potions: hp, mp_potions: mp });
-                self.stats.shop_visits += 1;
+                let kind = self.errand_kind;
+                match kind {
+                    Errand::Shop => {
+                        let hp = cfg.potion_stock.saturating_sub(p.me.hp_potions);
+                        let mp = if p.me.class == ClassKind::Caster { (cfg.potion_stock / 2).saturating_sub(p.me.mp_potions) } else { 0 };
+                        out.push(Action::Shop { hp_potions: hp, mp_potions: mp });
+                        self.stats.shop_visits += 1;
+                    }
+                    Errand::Repair => {
+                        out.push(Action::Repair);
+                        self.stats.repairs += 1;
+                    }
+                }
                 self.end_errand(now);
                 // Retour au terrain de chasse s'il est loin d'ici.
                 if let Some(c) = self.camp {
@@ -767,7 +797,7 @@ impl Brain {
                 }
                 self.nav.clear();
                 self.idle_until = Some(now + Duration::from_secs(3));
-                self.enter(BotState::Idle, now, "shopped");
+                self.enter(BotState::Idle, now, if kind == Errand::Shop { "shopped" } else { "repaired" });
                 return;
             }
             if self.errand_since.is_some_and(|t| now.saturating_duration_since(t) > ERRAND_TIMEOUT) {
@@ -819,7 +849,7 @@ impl Brain {
         }
         if let Some(goal) = self.pick_explore_goal(p, cfg) {
             if self.nav.set_goal(p.terrain, p.me.pos, goal, now) {
-                self.enter(BotState::Exploring, now, if self.errand.is_some() { "shop" } else if self.travel.is_some() { "travel" } else { "explore" });
+                self.enter(BotState::Exploring, now, if self.errand.is_some() { if self.errand_kind == Errand::Shop { "shop" } else { "repair" } } else if self.travel.is_some() { "travel" } else { "explore" });
                 if let NavStep::Move(wp) = self.nav.step(p.terrain, p.me.pos, p.me.dest, now) {
                     out.push(Action::MoveTo(wp));
                 }
@@ -986,22 +1016,40 @@ impl Brain {
         Some(if p.me.dest.is_none_or(|dst| dst.dist2d(spot) > ARRIVAL_TOLERANCE) { vec![Action::MoveTo(spot)] } else { Vec::new() })
     }
 
-    fn wants_errand(&self, p: &Perception, cfg: &BotConfig) -> Option<Pos> {
-        if !cfg.shopping || self.errand.is_some() || !matches!(self.mode, Mode::Autonomous) || self.next_errand.is_some_and(|t| p.now < t) {
+    /// Course à faire : réparation d'abord (un objet porté sous `RepairBelowPercent`, de quoi payer, une place dans le
+    /// sac pour l'y ranger le temps de la réparation), sinon marchand (potions presque épuisées, sac presque plein).
+    fn wants_errand(&self, p: &Perception, cfg: &BotConfig) -> Option<(Pos, Errand)> {
+        if self.errand.is_some() || !matches!(self.mode, Mode::Autonomous) {
+            return None;
+        }
+        if cfg.repairs && self.next_repair.is_none_or(|t| p.now >= t) {
+            if let Some(r) = p.repairer {
+                let me = &p.me;
+                if me.gear_condition * 100.0 < cfg.repair_below_pct && me.repair_cost > 0 && me.money >= me.repair_cost && me.free_slots >= 1 {
+                    return Some((r, Errand::Repair));
+                }
+            }
+        }
+        if !cfg.shopping || self.next_errand.is_some_and(|t| p.now < t) {
             return None;
         }
         let m = p.merchant?;
         let low = cfg.potion_stock > 0 && p.me.hp_potions <= cfg.potion_stock / 4 && m.potion_price > 0 && p.me.money >= m.potion_price * 5;
         let full = p.me.free_slots <= 2 && p.me.junk_items >= 3;
-        (low || full).then_some(m.pos)
+        (low || full).then_some((m.pos, Errand::Shop))
     }
 
-    /// Fin d'une course chez le marchand (faite, trop longue ou impossible) : la suivante attend `ERRAND_COOLDOWN`.
+    /// Fin d'une course (faite, trop longue ou impossible) : la suivante du même motif attend `ERRAND_COOLDOWN`.
     fn end_errand(&mut self, now: Instant) {
+        if self.errand.is_some() {
+            match self.errand_kind {
+                Errand::Shop => self.next_errand = Some(now + ERRAND_COOLDOWN),
+                Errand::Repair => self.next_repair = Some(now + ERRAND_COOLDOWN),
+            }
+        }
         self.errand = None;
         self.errand_since = None;
         self.errand_fails = 0;
-        self.next_errand = Some(now + ERRAND_COOLDOWN);
     }
 
     /// Une étape sans chemin ou bloquée : comptée pour la course chez le marchand si elle est en cours (abandonnée au

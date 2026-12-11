@@ -1,5 +1,25 @@
 # Journal des versions
 
+## Non publié — 2026-12-11 (réparation)
+
+- **Réparation** (`ArchBot.Repairs`, `ArchBot.RepairBelowPercent`) : un bot autonome dont un objet porté n'a plus que
+  20 % de sa durabilité (et qui peut payer, avec une place dans son sac) va chez le réparateur le plus proche
+  (forgeron, éleveur), fait réparer son équipement usé, puis retourne à son terrain de chasse. Course prioritaire sur
+  celle du marchand, avec son propre délai.
+- Adaptateur `archcore/repairs.rs` : réparateurs recensés (fonction 17), état de l'équipement porté et prix de
+  réparation du client ; ArchCore ne réparant que le sac, chaque objet usé est rangé, réparé par la demande du client
+  (0x34, coût taxe comprise), puis porté de nouveau.
+- Réparations comptées dans `/bot stats` et le statut d'un bot.
+- Vérifié : ArchBot 62 tests (2 scénarios de plus), ArchCore patché 421 tests, `sim bots` 16/16 ; 10 bots à
+  l'équipement usé sur le serveur de test : 8 passages chez 4 réparateurs, tout porté de nouveau à pleine durabilité,
+  0 erreur. Patch d'ArchCore inchangé.
+
+EN — Repairs: an autonomous bot whose worn gear drops to 20% durability (and that can pay, with a free bag slot)
+walks to the nearest repairer (blacksmith, breeder), has its worn gear repaired, then returns to its hunting ground.
+Since ArchCore only repairs bag items, each worn item is taken off, repaired with the client's request (0x34, cost
+including tax) and worn again. New keys `ArchBot.Repairs` and `ArchBot.RepairBelowPercent`. 62 engine tests, 421
+patched ArchCore tests, `sim bots` 16/16, live run with 10 bots (8 repairs, everything worn again, no error).
+
 ## Non publié — 2026-12-11 (soins et renforcements)
 
 - **Soutien** (`ArchBot.HealAllies`, `ArchBot.Buffs`) : un bot soigne le plus blessé, lui-même ou un allié (membre de

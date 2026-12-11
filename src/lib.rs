@@ -30,7 +30,7 @@ pub mod party;
 pub mod population;
 pub mod world;
 
-pub use ai::brain::{Brain, Companion, Mode, Order, Stance};
+pub use ai::brain::{Brain, Companion, Errand, Mode, Order, Stance};
 pub use ai::state::BotState;
 pub use config::BotConfig;
 pub use diagnostics::Metrics;

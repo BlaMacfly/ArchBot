@@ -171,6 +171,22 @@ ArchBot.Shopping = 1
 
 ArchBot.PotionStock = 20
 
+#    ArchBot.Repairs
+#        1 : un bot autonome dont un objet porté n'a plus que
+#        RepairBelowPercent de sa durabilité va chez le réparateur le plus
+#        proche (forgeron…) et fait réparer son équipement usé, s'il peut payer.
+#        Défaut : 1
+
+ArchBot.Repairs = 1
+
+#    ArchBot.RepairBelowPercent
+#        Durabilité restante (pour cent, 1 à 90) sous laquelle un objet porté
+#        envoie le bot chez le réparateur. Le client allume l'alerte d'usure
+#        sous 21 %.
+#        Défaut : 20
+
+ArchBot.RepairBelowPercent = 20
+
 #    ArchBot.HealAllies
 #        1 : un bot soigne les membres de son groupe (et le maître d'un
 #        compagnon) avec ses compétences de soin « sur un ami » ou de groupe,

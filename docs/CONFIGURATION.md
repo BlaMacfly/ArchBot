@@ -33,6 +33,8 @@ signalée ; tout est écrit dans le journal du serveur. Chaque clé est lue par 
 | `ArchBot.MaxTravelUnits` | 50000 | 0–1000000 | Distance au plus d'un terrain de chasse ou d'un marchand choisi |
 | `ArchBot.Shopping` | 1 | 0, 1 | Un bot autonome à court de potions, ou au sac presque plein, va chez le marchand : vente du butin sans usage, achat de potions |
 | `ArchBot.PotionStock` | 20 | 0–200 | Potions de vie visées après un passage (la moitié en mana pour un lanceur de sorts) ; retour au marchand au quart |
+| `ArchBot.Repairs` | 1 | 0, 1 | Un bot autonome à l'équipement porté usé va le faire réparer (forgeron, éleveur) |
+| `ArchBot.RepairBelowPercent` | 20 | 1–90 | Durabilité restante (pour cent) d'un objet porté sous laquelle il y va (le client avertit sous 21 %) |
 | `ArchBot.HealAllies` | 1 | 0, 1 | Soigner les membres de son groupe et le maître d'un compagnon (et leur donner ses renforcements avec `Buffs`) |
 | `ArchBot.Buffs` | 1 | 0, 1 | Entretenir ses renforcements (compétences amies à effet durable), relancés à leur fin |
 | `ArchBot.TargetLevelBelow` / `Above` | 6 / 2 | 0–120 | Fenêtre de niveau des cibles choisies |

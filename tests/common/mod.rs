@@ -120,6 +120,12 @@ pub struct Sim {
     /// Lancements interrompus par un déplacement (comme sur le serveur).
     pub interrupted: u32,
     casting_until: Option<f64>,
+    /// Réparateur proposé au bot ; `repairs` : réparations faites (à 650 unités au plus) ; usure de l'équipement par coup
+    /// porté (part de durabilité ; 0 : pas d'usure), prix d'une réparation complète.
+    pub repairer: Option<Pos>,
+    pub repairs: u32,
+    pub wear_per_hit: f64,
+    pub full_repair_price: u64,
 }
 
 impl Sim {
@@ -160,6 +166,10 @@ impl Sim {
             master_buffs: 0,
             interrupted: 0,
             casting_until: None,
+            repairer: None,
+            repairs: 0,
+            wear_per_hit: 0.0,
+            full_repair_price: 1000,
         }
     }
 
@@ -207,6 +217,7 @@ impl Sim {
         p.skills = self.skills.iter().map(|s| SkillView { ready: self.skill_ready_at.get(&s.id).is_none_or(|r| self.t >= *r), ..s.clone() }).collect();
         p.hunting_grounds = self.hunting_grounds.clone();
         p.merchant = self.merchant;
+        p.repairer = self.repairer;
         p
     }
 
@@ -321,6 +332,14 @@ impl Sim {
                     self.casts += 1;
                     self.cast_support(*skill, *target);
                 }
+                Action::Repair => {
+                    if self.repairer.is_some_and(|r| r.dist2d(self.me.pos) <= 650.0) && self.me.money >= self.me.repair_cost {
+                        self.me.money -= self.me.repair_cost;
+                        self.me.repair_cost = 0;
+                        self.me.gear_condition = 1.0;
+                        self.repairs += 1;
+                    }
+                }
                 Action::Shop { hp_potions, .. } => {
                     if let Some(m) = self.merchant.filter(|m| m.pos.dist2d(self.me.pos) <= 650.0) {
                         // Vente : 10 pièces par objet ; achat : autant de potions que demandé et payable.
@@ -375,6 +394,10 @@ impl Sim {
                         self.last_hit = self.t;
                         self.last_combat = self.t;
                         m.hp -= self.my_damage;
+                        if self.wear_per_hit > 0.0 {
+                            self.me.gear_condition = (self.me.gear_condition - self.wear_per_hit).max(0.0);
+                            self.me.repair_cost = ((1.0 - self.me.gear_condition) * self.full_repair_price as f64) as u64;
+                        }
                         if !m.aggro.contains(&me_id) {
                             m.aggro.push(me_id);
                         }

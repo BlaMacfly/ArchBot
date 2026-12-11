@@ -25,6 +25,7 @@ pub mod grounds;
 pub mod lifecycle;
 pub mod manager;
 pub mod merchant;
+pub mod repairs;
 pub mod perception;
 pub mod persistence;
 pub mod settings;

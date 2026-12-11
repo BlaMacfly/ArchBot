@@ -30,7 +30,7 @@ autre texte reçoit l'aide. Seul le maître d'un compagnon peut lui donner des o
 
 | Commande | Effet |
 |---|---|
-| `/bot stats` | Métriques : bots, tours d'IA (dernier, moyenne, EMA, maximum), bots par état, actions exécutées par nature, entrées, sorties, monstres tués, morts, niveaux gagnés, expérience gagnée (64 bits), changements de terrain de chasse, passages chez le marchand, soins d'allié, renforcements, pensées, erreurs |
+| `/bot stats` | Métriques : bots, tours d'IA (dernier, moyenne, EMA, maximum), bots par état, actions exécutées par nature, entrées, sorties, monstres tués, morts, niveaux gagnés, expérience gagnée (64 bits), changements de terrain de chasse, passages chez le marchand, réparations, soins d'allié, renforcements, pensées, erreurs |
 | `/bot stats reset` | Remet les métriques à zéro (tests de charge) |
 | `/bot spawn <n>` | Fait entrer n bots tout de suite (réserve, sinon création) ; la population visée suit |
 | `/bot despawn <n>` / `all` / `<nom>` | Sort n bots autonomes (les plus anciens), tous, ou celui nommé |
