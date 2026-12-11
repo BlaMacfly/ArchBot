@@ -161,6 +161,10 @@ vérifiés sur ce que le serveur envoie à un client simulé, qui lit les mêmes
 
 ## 5. Tests d'ArchCore
 
+Le 11 décembre 2026, ArchCore `aa56905` patché : 419 tests du serveur (dont 1 de l'adaptateur) et les 48 d'ArchBot
+passent ; `archcore sim bots gmtest gmtest GmTest 3` sur le serveur de test (bases `archcore_test_*`, population
+initiale 0) : **16 PASS, 0 FAIL** ; `sim lang` et `sim quest` OK avec le même exécutable, journal du serveur sans erreur.
+
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de
 travail.

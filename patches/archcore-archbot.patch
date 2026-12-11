@@ -55,10 +55,10 @@ index 1a5907f..cbf7493 100644
  tokio.workspace = true
  async-trait.workspace = true
 diff --git a/crates/archcore/src/login.rs b/crates/archcore/src/login.rs
-index 099d309..5e45dbd 100644
+index f7ccc5f..1032070 100644
 --- a/crates/archcore/src/login.rs
 +++ b/crates/archcore/src/login.rs
-@@ -484,8 +484,15 @@ impl LoginConn {
+@@ -553,8 +553,15 @@ impl LoginConn {
      /// les objets de `Item1`…`Item4` (`TID` ou `TID;quantité`) dans le premier sac, en piles limitées
      /// à la taille de pile de l'objet.
      async fn give_starting_items(&self, character_id: u32, tid: u32) -> anyhow::Result<()> {
@@ -75,7 +75,7 @@ index 099d309..5e45dbd 100644
          let Some(row) = db.world.first("SELECT data FROM character_data_table WHERE tid = ?", (tid,)).await? else {
              return Ok(());
          };
-@@ -522,7 +529,9 @@ impl LoginConn {
+@@ -591,7 +598,9 @@ impl LoginConn {
          info!("[login] équipement de départ du personnage {character_id} : {given:?}");
          Ok(())
      }
@@ -171,10 +171,10 @@ index e289eee..a47091b 100644
      let id = session.id();
      info!("[{name}] #{id} connecté depuis {}", session.0.remote);
 diff --git a/crates/archcore/src/server.rs b/crates/archcore/src/server.rs
-index 63ca94f..4bd2807 100644
+index 93c8cd0..4e1975d 100644
 --- a/crates/archcore/src/server.rs
 +++ b/crates/archcore/src/server.rs
-@@ -119,6 +119,9 @@ pub async fn run(mode: &str) -> anyhow::Result<()> {
+@@ -124,6 +124,9 @@ pub async fn run(mode: &str) -> anyhow::Result<()> {
          if config.world.soap.enabled {
              crate::soap::serve(&config.world.soap, Arc::new(crate::world::console::SoapBackend(w.clone()))).await?;
          }
@@ -184,7 +184,7 @@ index 63ca94f..4bd2807 100644
      }
  
      // Serveur prêt : la mesure des requêtes lentes commence (le chargement du monde n'est pas compté).
-@@ -132,6 +135,9 @@ pub async fn run(mode: &str) -> anyhow::Result<()> {
+@@ -137,6 +140,9 @@ pub async fn run(mode: &str) -> anyhow::Result<()> {
              std::process::exit(1);
          }
      });
@@ -195,22 +195,22 @@ index 63ca94f..4bd2807 100644
          crate::world::shutdown::run(w).await;
      }
 diff --git a/crates/archcore/src/tools/sim.rs b/crates/archcore/src/tools/sim.rs
-index 557e696..816a64b 100644
+index 389929b..9ab6fd0 100644
 --- a/crates/archcore/src/tools/sim.rs
 +++ b/crates/archcore/src/tools/sim.rs
-@@ -157,6 +157,11 @@ mod usables;
- mod title;
+@@ -176,6 +176,11 @@ mod title;
  mod wanted;
+ mod compensation;
  
 +/// ArchBot : scénario `archcore sim bots` (module facultatif, dépôt ArchBot cloné dans modules/ArchBot).
 +#[cfg(feature = "archbot")]
 +#[path = "../../../../modules/ArchBot/archcore/sim_bots.rs"]
 +mod bots;
 +
- /// Valeur facultative affichée sans « Some(…) ».
- fn o<T: std::fmt::Display>(v: Option<T>) -> String {
-     v.map(|x| x.to_string()).unwrap_or_else(|| "-".into())
-@@ -166,6 +171,8 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
+ /// Le prochain `enter_world` retient le personnage pour la compensation reçue (op 17 → op 18), voir `sim compensation`.
+ pub static CHOOSE_COMPENSATION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
+@@ -188,6 +193,8 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
      let a = |i: usize, d: &str| args.get(i).cloned().unwrap_or_else(|| d.to_string());
      match args.first().map(String::as_str) {
          Some("client") => client(&a(1, "test"), &a(2, "test"), &a(3, "Testeur"), args.get(4..).unwrap_or_default()).await,
@@ -220,10 +220,10 @@ index 557e696..816a64b 100644
          Some("bug2cash") => Box::pin(bug2::cash(&a(1, "gmtest"), &a(2, "gmtest"), &a(3, "GmTest"))).await,
          Some("move") => movement(&a(1, "gmtest"), &a(2, "gmtest"), &a(3, "GmTest"), &a(4, "simb"), &a(5, "simb"), &a(6, "SimB")).await,
 diff --git a/crates/archcore/src/world/chat.rs b/crates/archcore/src/world/chat.rs
-index f6d6def..25a1dc7 100644
+index 2b08af7..36177ff 100644
 --- a/crates/archcore/src/world/chat.rs
 +++ b/crates/archcore/src/world/chat.rs
-@@ -229,6 +229,12 @@ pub async fn on_chatting(world: &Arc<World>, st: &mut WorldState, sid: u32, p: &
+@@ -235,6 +235,12 @@ pub async fn on_chatting(world: &Arc<World>, st: &mut WorldState, sid: u32, p: &
      let (cid, name) = (player.ch.id, player.ch.name.clone());
      info!("[chat] {name} (type {kind}) : {full}");
  
@@ -237,10 +237,10 @@ index f6d6def..25a1dc7 100644
      let prefix = if kind == chat_type::WHISPER { None } else { split_prefix(&full) };
      let text = prefix.map(|(_, rest)| rest.to_string()).unwrap_or_else(|| full.clone());
 diff --git a/crates/archcore/src/world/combat.rs b/crates/archcore/src/world/combat.rs
-index acf78cb..a9e9c64 100644
+index 55c9c5c..dbe9342 100644
 --- a/crates/archcore/src/world/combat.rs
 +++ b/crates/archcore/src/world/combat.rs
-@@ -437,6 +437,13 @@ pub fn dist2d(a: Vec3, b: Vec3) -> f64 {
+@@ -470,6 +470,13 @@ pub fn dist2d(a: Vec3, b: Vec3) -> f64 {
  pub fn on_action(ctx: &WorldCtx, st: &mut WorldState, sid: u32, p: &Packet) {
      let target = p.int(1).unwrap_or(0) as u32;
      let forced = p.int(6).unwrap_or(0) != 0;
@@ -255,10 +255,10 @@ index acf78cb..a9e9c64 100644
      if super::morph::harmless(st, sid) {
          debug!("[combat] #{sid} : pas d'attaque sous une forme d'animal");
 diff --git a/crates/archcore/src/world/mod.rs b/crates/archcore/src/world/mod.rs
-index af31c92..50c0746 100644
+index c780e7b..91c1f37 100644
 --- a/crates/archcore/src/world/mod.rs
 +++ b/crates/archcore/src/world/mod.rs
-@@ -674,7 +674,7 @@ impl Connection for WorldConn {
+@@ -698,7 +698,7 @@ impl Connection for WorldConn {
  }
  
  /// Retire un joueur du monde : échange annulé, groupe quitté, position enregistrée.
@@ -267,7 +267,7 @@ index af31c92..50c0746 100644
      // Un échange en cours est annulé : les objets n'ont pas quitté les inventaires. Sans échange, rien n'est envoyé
      // (le client affichait « The trade has been cancelled » à chaque sortie du monde).
      trade::cancel_if_trading(st, sid);
-@@ -749,13 +749,22 @@ async fn game_enter(ctx: &WorldCtx, st: &mut WorldState, s: &SessionHandle, p: &
+@@ -777,13 +777,22 @@ async fn game_enter(ctx: &WorldCtx, st: &mut WorldState, s: &SessionHandle, p: &
          s.close();
          return Ok(());
      };
@@ -294,7 +294,7 @@ index af31c92..50c0746 100644
      let mut inventory = Inventory::load(&ctx.db, ch.id).await?;
      // Objets Cash encore dans l'inventaire ordinaire : rangés dans l'inventaire Cash (items.rs).
      let sorted = inventory.sort_cash(&ctx.db, &ctx.catalog).await?;
-@@ -933,10 +942,11 @@ async fn game_enter(ctx: &WorldCtx, st: &mut WorldState, s: &SessionHandle, p: &
+@@ -963,10 +972,11 @@ async fn game_enter(ctx: &WorldCtx, st: &mut WorldState, s: &SessionHandle, p: &
          st.players.get_mut(&sid).unwrap().dead = false;
          penalty?;
      }
@@ -309,10 +309,10 @@ index af31c92..50c0746 100644
      let Some(p) = st.players.get(&sid) else {
          warn!("[world] #{sid} ENTER_WORLD sans personnage");
 diff --git a/crates/archcore/src/world/skills.rs b/crates/archcore/src/world/skills.rs
-index b421515..510fc6b 100644
+index 0db3cdf..4f5a683 100644
 --- a/crates/archcore/src/world/skills.rs
 +++ b/crates/archcore/src/world/skills.rs
-@@ -865,6 +865,11 @@ impl SkillCatalog {
+@@ -895,6 +895,11 @@ impl SkillCatalog {
          self.skills.get(&tid)
      }
  
@@ -324,7 +324,7 @@ index b421515..510fc6b 100644
      /// Compétences de l'ArchLord (`skill_type` 9), par TID croissant.
      pub fn archlord_skills(&self) -> Vec<u32> {
          let mut v: Vec<u32> = self.skills.values().filter(|t| t.archlord_only()).map(|t| t.tid).collect();
-@@ -1271,6 +1276,13 @@ fn request_cast(ctx: &WorldCtx, st: &mut WorldState, sid: u32, p: &Packet) {
+@@ -1306,6 +1311,13 @@ fn request_cast(ctx: &WorldCtx, st: &mut WorldState, sid: u32, p: &Packet) {
          .unwrap_or(0) as u32;
      let forced = action.as_ref().and_then(|a| a.int(4)).unwrap_or(0) != 0;
      let ground = action.as_ref().and_then(|a| a.vec3(3));

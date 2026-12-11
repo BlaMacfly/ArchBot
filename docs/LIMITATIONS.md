@@ -20,7 +20,7 @@
   de 36 000 unités (MJ, portail) chasse là où il est ; ce nouveau centre n'est pas enregistré en base.
 - **Un personnage au modèle 1724 (Scion)** est signalé par `archcore db-check` comme « modèle inconnu »
   (table `character_template`) : limitation du contrôle d'ArchCore, le modèle est bien jouable.
-- **Patch d'ArchCore** : écrit pour le commit `6b1bf96` de la branche `Core` ; à rejouer à la main si le
+- **Patch d'ArchCore** : écrit pour le commit `aa56905` de la branche `Core` ; à rejouer à la main si le
   serveur évolue.
 - **Arrêt du serveur** : les bots ne sont sortis proprement (`archbot::shutdown`) que par Ctrl+C. Le compte à
   rebours de `server shutdown` / `/announce_restart` (`World.ExitOnRestart = 1`) termine ArchCore par

@@ -1,5 +1,24 @@
 # Journal des versions
 
+## Non publié — 2026-12-11
+
+ArchCore `aa56905` (30 commits après `7b94e5b` : langues et traductions des quêtes et des textes du client, règles de
+l'épisode 8, compensations).
+
+- Patch ArchCore régénéré pour `aa56905` : mêmes 12 fichiers, mêmes lignes ajoutées et retirées (121 / 9). Seul
+  `tools/sim.rs` ne s'appliquait plus (liste des modules allongée : `mod compensation;`, `CHOOSE_COMPENSATION`) : le
+  module `bots` y est déclaré après `mod compensation;`. Ailleurs, seuls des numéros de ligne ont bougé ; l'adaptateur
+  compile tel quel, sans avertissement.
+- Vérifié : ArchBot 48 tests ; ArchCore patché, 419 tests (feature `archbot`) ; `archcore sim bots` sur le serveur de
+  test, 16 PASS sur 16 (création, visibilité, déplacement, compagnon, combat, métriques, départ) ; `sim lang` et
+  `sim quest` OK avec le même exécutable ; journal du serveur sans erreur.
+- Docs : révision d'ArchCore visée (README, installation, limites, modifications d'ArchCore, tests) ; la branche
+  `archbot` d'ArchCore n'existe plus, la mention est retirée.
+
+EN — Patch updated for ArchCore `aa56905`: same 12 files (121 / 9); only the module list of `tools/sim.rs` had moved.
+48 ArchBot tests and 419 patched ArchCore tests passed; `archcore sim bots` on the test server: 16/16 PASS; `sim lang`
+and `sim quest` OK with the same binary.
+
 ## Non publié — 2026-11-24
 
 ArchCore `7b94e5b` (règles de l'épisode 8 : caractéristiques, esquive, effets, objets, sauvegarde ; migration

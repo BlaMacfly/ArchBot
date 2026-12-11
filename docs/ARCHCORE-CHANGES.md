@@ -1,13 +1,15 @@
 # Modifications apportées à ArchCore
 
-Le patch `patches/archcore-archbot.patch` (branche `Core`, commit `7b94e5b` du 23 novembre 2026 ; écrit sur `c9a3c6d`, adapté le 3, le 8,
-le 9, le 22 puis deux fois le 23 novembre) touche 12 fichiers pour 121 lignes ajoutées et 9 retirées. Pour `a8610ef`, seul `server.rs` a changé de
+Le patch `patches/archcore-archbot.patch` (branche `Core`, commit `aa56905` du 11 décembre 2026 ; écrit sur `c9a3c6d`, adapté le 3, le 8,
+le 9, le 22, deux fois le 23 novembre, puis le 11 décembre) touche 12 fichiers pour 121 lignes ajoutées et 9 retirées. Pour `a8610ef`, seul `server.rs` a changé de
 forme : ArchCore y fait désormais un arrêt propre (`world::shutdown::run`, qui fait quitter le monde à tous les joueurs) ;
 `archbot::shutdown()` passe juste avant, après le second Ctrl+C armé. Pour `3dd6fe1`, seul le contexte a bougé : `remove_player`
 appelle `trade::cancel_if_trading` (plus de fausse annulation d'échange à la sortie, bots compris) et `MonsterRegistry::load` prend
 `creature_speed` dans `server.rs`. Pour `7b94e5b` (règles de l'épisode 8), seule la fin d'`admit` a bougé : un personnage
 enregistré mort y prend la pénalité de retour en ville avant le `Ok(true)` ; l'adaptateur ne construit ni `Player`, ni
-`Effect`, ni `Defender` et n'appelle aucune des fonctions changées. Ailleurs, seuls des numéros de ligne ont bougé. Aucune logique de jeu n'est changée : ce sont des
+`Effect`, ni `Defender` et n'appelle aucune des fonctions changées. Pour `aa56905` (30 commits plus loin : langues, traductions, règles de l'épisode 8), seule la
+liste des modules de `tools/sim.rs` a changé (`mod compensation;` et la bascule `CHOOSE_COMPENSATION` après `mod wanted;`) : le
+module `bots` y est déclaré après `mod compensation;`. Ailleurs, seuls des numéros de ligne ont bougé. Aucune logique de jeu n'est changée : ce sont des
 points d'accroche, des découpages de fonctions existantes et des exports `pub(crate)`.
 
 | Fichier | Changement | Pourquoi |
@@ -28,8 +30,8 @@ points d'accroche, des découpages de fonctions existantes et des exports `pub(c
 
 Chaque modification est locale et commentée « ArchBot » dans le patch ; en cas de conflit, rejouer la même
 idée au même endroit (les fonctions s'appellent toujours `game_enter`, `on_action`, `request_cast`,
-`on_chatting`, `run` de `server.rs`). Le test `cargo test` d'ArchCore doit continuer à passer : avec le patch (6b1bf96),
-les 366 + 11 tests du serveur passent (dont 1 de l'adaptateur), plus les 48 d'ArchBot compilés dans l'espace de travail.
+`on_chatting`, `run` de `server.rs`). Le test `cargo test` d'ArchCore doit continuer à passer : avec le patch (aa56905),
+les 419 tests du serveur passent (dont 1 de l'adaptateur), plus les 48 d'ArchBot compilés dans l'espace de travail.
 
 ## Ce que le patch ne fait pas
 
