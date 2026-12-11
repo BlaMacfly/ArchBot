@@ -4,8 +4,9 @@
 
 - **Pas de vérification avec le client ArchLord réel** : seulement avec le client simulé d'ArchCore.
 - **Pas de test de charge mené à terme** (voir TESTS.md § 3) : aucun nombre de bots n'est garanti.
-- **Pas d'achat chez les PNJ** : les bots ne se réapprovisionnent pas en potions (seulement celles de
-  l'équipement de départ et du butin) et ne vendent rien.
+- **Marchands** : un bot autonome rachète des potions de vie (et de mana pour un lanceur de sorts) et vend son butin
+  sans usage, mais n'achète ni équipement, ni parchemins, ni flèches, et ne fait pas réparer son équipement. Le
+  marchand choisi est le plus proche à vol d'oiseau, à pied, sans portail. Les compagnons n'y vont pas.
 - **Pas de quêtes, pas de PvP, pas de montures, pas de guildes, pas de téléportation volontaire** pour les
   bots. Les 3 235 quêtes de Webzen (PNJ et objets du monde, ramassage op 11) sont ignorées : un bot n'en prend
   aucune, les objets du monde à quêtes ne sont pas des monstres et n'entrent pas dans sa perception.
@@ -35,7 +36,7 @@
 
 ## Fonctionnalités futures
 
-- Réapprovisionnement chez les marchands, vente du butin inutile, réparation.
+- Réparation, achat d'équipement et de munitions chez les marchands ; marchands pour les compagnons.
 - Portails et téléportation vers les terrains de chasse lointains.
 - Soins et renforcements des membres du groupe, rôles tank / dégâts / soutien actifs.
 - Quêtes simples (chasse) et dialogues avec les PNJ.

@@ -1,0 +1,241 @@
+//! Marchands : ceux qui vendent des potions, le butin sans usage d'un bot, et le passage en boutique.
+//!
+//! Le passage rejoue les paquets du client (AgcmEventNPCTrade, 0x32) : ouverture de la boutique (op 0), vente de
+//! chaque objet sans usage (op 3), achat des potions (op 2), puis fermeture. Prix, taxe de la région, portée du PNJ,
+//! place dans le sac, objets verrouillés ou de quête : les règles de `npc_trade.rs` s'appliquent, le bot n'en contourne
+//! aucune.
+
+use super::perception::to_pos;
+use crate::world::npc_trade::{self, trade_op};
+use crate::world::npcs::{event_function, Npc};
+use crate::world::{equipment, item_lock, trade, World, WorldCtx, WorldState};
+use crate::info;
+use archbot::world::{MerchantView, Pos};
+use archcore_net::schema::{self, mini};
+use archcore_net::{build_mini, build_packet, decode_packet, Fields};
+
+/// Distance au plus du PNJ pour commercer (`range::NPC_TRADE`, 600, plus la marge du serveur).
+const SHOP_RANGE: f64 = 650.0;
+/// Part de l'argent du bot qu'un achat de potions peut dépenser.
+const SPEND_SHARE: f64 = 0.6;
+
+/// Un marchand qui vend des potions de vie.
+#[derive(Clone, Debug)]
+pub struct Merchant {
+    /// Où l'aborder : sa position, ou un point praticable à côté.
+    pub pos: Pos,
+    /// Potions de vie de sa boutique (TID).
+    pub hp_potions: Vec<u32>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Merchants {
+    pub list: Vec<Merchant>,
+}
+
+/// Niveau, race, classe et sexe d'un personnage (facteurs d'ArchCore), pour les restrictions d'usage.
+type Who = (i64, i64, i64, i64);
+
+fn who(p: &crate::world::Player) -> Who {
+    let f = &p.factors;
+    (f.status[7] as i64, f.ftype[0] as i64, f.ftype[2] as i64, f.ftype[1] as i64)
+}
+
+/// Le personnage peut boire la potion `tid` (restrictions de niveau, race, classe, sexe).
+fn usable(ctx: &WorldCtx, tid: u32, w: Who) -> bool {
+    ctx.catalog.get(tid).is_some_and(|d| d.use_restrict.as_ref().is_none_or(|r| r.check(w.0, w.1, w.2, w.3).is_ok()))
+}
+
+impl Merchants {
+    /// PNJ dont la boutique (fonction 9) vend au moins une potion de vie.
+    pub fn build(ctx: &WorldCtx) -> Self {
+        let mut list = Vec::new();
+        for npc in &ctx.npcs.npcs {
+            let Some(event) = npc.events.iter().find(|e| e.function == event_function::NPC_TRADE) else { continue };
+            let mut hp = Vec::new();
+            for entry in npc_trade::shop_entries(&ctx.catalog, event) {
+                let Some(d) = ctx.catalog.get(entry.tid) else { continue };
+                let Some(potion) = d.potion.as_ref() else { continue };
+                if d.npc_price <= 0 || d.charisma_price > 0 || d.coin_price > 0 {
+                    continue;
+                }
+                if potion.hp > 0 {
+                    hp.push(entry.tid);
+                }
+            }
+            if hp.is_empty() {
+                continue;
+            }
+            let Some(pos) = approach(ctx, npc) else { continue };
+            list.push(Merchant { pos, hp_potions: hp });
+        }
+        Merchants { list }
+    }
+
+    /// Marchand le plus proche de `from`, à `max` unités au plus, qui vend une potion de vie que le personnage peut
+    /// boire ; avec le prix de la moins chère de ces potions.
+    pub fn for_player(&self, ctx: &WorldCtx, p: &crate::world::Player, max: f64) -> Option<MerchantView> {
+        let from = to_pos(p.ch.pos());
+        let w = who(p);
+        self.list
+            .iter()
+            .filter_map(|m| {
+                let price = m.hp_potions.iter().filter(|t| usable(ctx, **t, w)).filter_map(|t| ctx.catalog.get(*t)).map(|d| d.npc_price).min()?;
+                let d = m.pos.dist2d(from);
+                (d <= max).then_some((d, MerchantView { pos: m.pos, potion_price: price.max(1) as u64 }))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, v)| v)
+    }
+}
+
+/// Point où aborder un PNJ : sa position si le sol y est praticable, sinon le plus proche point praticable à 150, 300
+/// ou 450 unités autour (le PNJ reste à portée de commerce).
+fn approach(ctx: &WorldCtx, npc: &Npc) -> Option<Pos> {
+    let (x, z) = (npc.pos.x as f64, npc.pos.z as f64);
+    if !ctx.map.is_blocked(x, z) {
+        return Some(to_pos(npc.pos));
+    }
+    for r in [150.0, 300.0, 450.0] {
+        for k in 0..8 {
+            let a = k as f64 * std::f64::consts::FRAC_PI_4;
+            let (px, pz) = (x + r * a.cos(), z + r * a.sin());
+            if !ctx.map.is_blocked(px, pz) {
+                return Some(Pos::new(px as f32, ctx.map.height(px, pz).unwrap_or(npc.pos.y), pz as f32));
+            }
+        }
+    }
+    None
+}
+
+/// Objets du sac sans usage pour le bot, qu'un marchand reprend : butin (matériaux…), équipement qu'il ne peut pas
+/// porter ou moins bon que le sien. Restent : potions, parchemins, pierres, consommables, objets de quête, d'événement,
+/// de la boutique payante, montures, objets verrouillés ou proposés à l'échange, objets sans prix de reprise.
+pub fn junk(ctx: &WorldCtx, st: &WorldState, sid: u32) -> Vec<u32> {
+    let Some(p) = st.players.get(&sid) else { return Vec::new() };
+    let w = who(p);
+    p.inventory
+        .items
+        .values()
+        .filter(|it| {
+            let Some(d) = ctx.catalog.get(it.tid) else { return false };
+            if d.pc_price <= 0 || d.potion.is_some() || d.scroll.is_some() || d.stone.is_some() || d.usable_type != 0 || d.use_restrict.is_some() {
+                return false;
+            }
+            if d.cash != 0 || d.event_item || ctx.catalog.quest_items.contains_key(&it.tid) {
+                return false;
+            }
+            if item_lock::is_locked(st, sid, it.iid) || trade::is_offered(st, sid, it.iid) {
+                return false;
+            }
+            match d.equip.as_ref() {
+                None => true,
+                Some(e) => {
+                    if e.kind == equipment::KIND_MOUNT || e.part == equipment::part::RIDE || e.part == equipment::part::LANCER {
+                        return false;
+                    }
+                    // Portable et meilleur que ce qu'il porte : gardé pour `EquipUpgrades`.
+                    let wearable = equipment::check(e, w.0, w.1, w.2, w.3).is_ok();
+                    let at = equipment::target_part(&p.inventory, e);
+                    let worn = p.inventory.equipment.get(&at).and_then(|x| ctx.catalog.get(x.tid)).and_then(|x| x.equip.as_ref()).map(|x| x.level);
+                    !(wearable && worn.is_none_or(|lv| e.level > lv))
+                }
+            }
+        })
+        .map(|it| it.iid)
+        .collect()
+}
+
+/// Exemplaires de l'objet `tid` dans le sac.
+fn held(st: &WorldState, sid: u32, tid: u32) -> i64 {
+    st.players.get(&sid).map(|p| p.inventory.items.values().filter(|i| i.tid == tid).map(|i| i.count).sum()).unwrap_or(0)
+}
+
+fn trade_packet(fields: Fields) -> anyhow::Result<archcore_net::Packet> {
+    let s = &schema::EVENT_NPC_TRADE;
+    Ok(decode_packet(s, &build_packet(s, &fields))?)
+}
+
+/// Passage chez le marchand à portée : vend le butin sans usage, puis achète `hp` potions de vie et `mp` de mana au
+/// plus (la meilleure que le bot peut boire et payer, 60 % de son argent au plus). Rien si aucun marchand n'est à
+/// portée.
+pub async fn shop(world: &World, st: &mut WorldState, sid: u32, hp: u32, mp: u32) -> anyhow::Result<()> {
+    let ctx = &world.ctx;
+    let Some(p) = st.players.get(&sid) else { return Ok(()) };
+    if p.dead || !p.in_game {
+        return Ok(());
+    }
+    let at = p.ch.pos();
+    let name = p.ch.name.clone();
+    let near = ctx
+        .npcs
+        .npcs
+        .iter()
+        .filter(|n| n.events.iter().any(|e| e.function == event_function::NPC_TRADE))
+        .map(|n| (crate::world::combat::dist2d(n.pos, at), n))
+        .filter(|(d, _)| *d <= SHOP_RANGE)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, n)| n);
+    let Some(npc) = near else {
+        info!("[archbot] {name} : aucun marchand à portée");
+        return Ok(());
+    };
+    let event = npc.events.iter().find(|e| e.function == event_function::NPC_TRADE).expect("fonction de boutique");
+    let base = Fields::new(&mini::EVENT_BASE).with(0, 3).with(1, npc.cid).with(2, event.event_id).with(3, event_function::NPC_TRADE);
+    let s = &schema::EVENT_NPC_TRADE;
+    npc_trade::on_packet(ctx, st, sid, &trade_packet(Fields::new(s).with(0, build_mini(&mini::EVENT_BASE, &base)).with(1, trade_op::ITEM))?).await?;
+    if st.players.get(&sid).is_none_or(|p| p.shop.is_none()) {
+        info!("[archbot] {name} : la boutique de {} ne s'ouvre pas", npc.name);
+        return Ok(());
+    }
+    // Vente.
+    let money_before = st.players[&sid].ch.money;
+    let sold = junk(ctx, st, sid);
+    for &iid in &sold {
+        npc_trade::on_packet(ctx, st, sid, &trade_packet(Fields::new(s).with(1, trade_op::SELL).with(3, iid))?).await?;
+    }
+    let earned = st.players[&sid].ch.money.saturating_sub(money_before);
+    // Achat : pour chaque sorte, la potion qui rend le plus que le bot peut boire.
+    let mut bought = Vec::new();
+    for (want, mana) in [(hp, false), (mp, true)] {
+        if want == 0 {
+            continue;
+        }
+        let p = &st.players[&sid];
+        let w = who(p);
+        let max_hp = if mana { p.factors.point_max[1] } else { p.factors.point_max[0] } as i64;
+        let items = p.shop.as_ref().map(|s| s.items.clone()).unwrap_or_default();
+        let best = items
+            .iter()
+            .filter_map(|it| ctx.catalog.get(it.tid).map(|d| (it, d)))
+            .filter(|(it, d)| usable(ctx, it.tid, w) && d.npc_price > 0 && d.charisma_price == 0 && d.coin_price == 0)
+            .filter_map(|(it, d)| {
+                let po = d.potion.as_ref()?;
+                let v = if mana { po.mp } else { po.hp } as i64;
+                (v > 0).then(|| (it.iid, it.tid, d.npc_price, d.stack, if po.percent { v * max_hp / 100 } else { v }))
+            })
+            .filter(|(_, _, price, _, _)| (*price as f64) <= p.ch.money as f64 * SPEND_SHARE)
+            .max_by_key(|(_, _, _, _, heal)| *heal);
+        let Some((iid, tid, price, stack, _)) = best else { continue };
+        let budget = (p.ch.money as f64 * SPEND_SHARE) as i64;
+        let count = (want as i64).min(budget / price.max(1)).min(stack.max(1));
+        if count < 1 {
+            continue;
+        }
+        let detail = build_mini(&mini::NPC_TRADE_DETAIL, &Fields::new(&mini::NPC_TRADE_DETAIL).with(2, count));
+        let before = held(st, sid, tid);
+        npc_trade::on_packet(ctx, st, sid, &trade_packet(Fields::new(s).with(1, trade_op::BUY).with(3, iid).with(4, detail))?).await?;
+        let got = held(st, sid, tid) - before;
+        if got > 0 {
+            bought.push(format!("{got} × {}", ctx.catalog.get(tid).map(|d| d.name.as_str()).unwrap_or("?")));
+        }
+    }
+    npc_trade::close(st, sid);
+    info!(
+        "[archbot] {name} chez {} : {} objet(s) vendu(s) pour {earned}, achat : {}",
+        npc.name,
+        sold.len(),
+        if bought.is_empty() { "rien".to_string() } else { bought.join(", ") }
+    );
+    Ok(())
+}

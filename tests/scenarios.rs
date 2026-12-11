@@ -301,3 +301,74 @@ fn terrains_de_chasse_desactives() {
     assert_eq!(brain.stats.relocations, 0);
     assert!(sim.me.pos.dist2d(Pos::new(0.0, 0.0, 0.0)) <= 3000.0 * 6.0 + 500.0, "reste près de son ancrage : {:?}", sim.me.pos);
 }
+
+/// Un bot de niveau 3 qui chasse près de chez lui (monstres qui réapparaissent), un marchand à 12 000 unités.
+fn monde_avec_marchand() -> Sim {
+    let mut me = warrior(1, Pos::new(0.0, 0.0, 0.0));
+    me.money = 1000;
+    me.free_slots = 20;
+    let mut sim = Sim::new(me);
+    sim.scan_radius = Some(4000.0);
+    sim.respawn_secs = Some(15.0);
+    for i in 0..4 {
+        sim.mobs.push(Mob::new(0x5000_0300 + i, Pos::new(1500.0 + 300.0 * i as f32, 0.0, 800.0), 3, 40, 2));
+    }
+    sim.merchant = Some(MerchantView { pos: Pos::new(-12_000.0, 0.0, 0.0), potion_price: 10 });
+    sim
+}
+
+/// Marchand : presque plus de potions, le bot va en racheter, puis retourne chasser sur son terrain.
+#[test]
+fn marchand_rachete_les_potions_et_retourne_chasser() {
+    let mut sim = monde_avec_marchand();
+    sim.me.hp_potions = 20;
+    let mut brain = Brain::new(21);
+    // D'abord la chasse : un terrain de chasse près d'ici.
+    sim.run(&mut brain, &cfg(), 60.0, 0.5);
+    let camp = brain.camp().expect("terrain de chasse trouvé");
+    assert_eq!(sim.shops, 0, "pas de course avec 20 potions");
+    // Potions presque épuisées.
+    sim.me.hp_potions = 2;
+    sim.run(&mut brain, &cfg(), 240.0, 0.5);
+    assert!(sim.shops >= 1, "passage chez le marchand : {:?} ; trace : {:?}", brain.stats, sim.trace);
+    assert_eq!(brain.stats.shop_visits, sim.shops, "chaque passage demandé est fait à portée");
+    assert!(sim.me.hp_potions >= 15, "potions rachetées : {}", sim.me.hp_potions);
+    let kills_after = brain.stats.kills;
+    sim.run(&mut brain, &cfg(), 240.0, 0.5);
+    assert!(brain.stats.kills > kills_after, "chasse reprise après la course : {:?}", brain.stats);
+    assert!(sim.me.pos.dist2d(camp) <= 6000.0, "de retour sur son terrain {camp:?} : {:?}", sim.me.pos);
+    assert_eq!(sim.blocked_steps, 0);
+}
+
+/// Marchand : sac presque plein d'objets sans usage, le bot va les vendre (potions en stock suffisant).
+#[test]
+fn marchand_sac_plein_vendu() {
+    let mut sim = monde_avec_marchand();
+    sim.me.hp_potions = 20;
+    sim.me.free_slots = 1;
+    sim.me.junk_items = 6;
+    let mut brain = Brain::new(22);
+    sim.run(&mut brain, &cfg(), 240.0, 0.5);
+    assert!(sim.shops >= 1, "passage chez le marchand : {:?}", brain.stats);
+    assert_eq!(sim.me.junk_items, 0);
+    assert!(sim.me.money >= 1060, "butin vendu : {}", sim.me.money);
+}
+
+/// Marchand : sans argent pour cinq potions et sans butin à vendre, pas de course ; option désactivée, pas de course.
+#[test]
+fn marchand_pas_de_course_inutile() {
+    let mut sim = monde_avec_marchand();
+    sim.me.hp_potions = 0;
+    sim.me.money = 30;
+    let mut brain = Brain::new(23);
+    sim.run(&mut brain, &cfg(), 120.0, 0.5);
+    assert_eq!(brain.stats.shop_visits, 0);
+    assert!(brain.errand().is_none());
+
+    let mut sim = monde_avec_marchand();
+    sim.me.hp_potions = 0;
+    let mut brain = Brain::new(24);
+    let off = BotConfig { shopping: false, ..cfg() };
+    sim.run(&mut brain, &off, 120.0, 0.5);
+    assert_eq!(brain.stats.shop_visits, 0);
+}

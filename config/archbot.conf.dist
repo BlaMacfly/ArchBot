@@ -154,6 +154,23 @@ ArchBot.HuntingGrounds = 1
 
 ArchBot.MaxTravelUnits = 50000
 
+#    ArchBot.Shopping
+#        Un bot autonome qui n'a plus que le quart de ses potions de vie (et de
+#        quoi en racheter cinq), ou dont le sac est presque plein d'objets
+#        vendables, va chez le marchand le plus proche qui vend une potion à sa
+#        mesure : il vend son butin sans usage, rachète des potions, puis retourne
+#        chasser. Prix, taxe et place dans le sac : les règles du serveur.
+#        Défaut : 1
+
+ArchBot.Shopping = 1
+
+#    ArchBot.PotionStock
+#        Potions de vie visées après un passage chez le marchand (0 à 200) ; un
+#        lanceur de sorts vise en plus la moitié en potions de mana.
+#        Défaut : 20
+
+ArchBot.PotionStock = 20
+
 #    ArchBot.TargetLevelBelow, ArchBot.TargetLevelAbove
 #        Fenêtre de niveau des monstres qu'un bot autonome choisit : de son
 #        niveau - Below à son niveau + Above. Il riposte toujours à qui le frappe.

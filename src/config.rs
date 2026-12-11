@@ -48,6 +48,11 @@ pub struct BotConfig {
     pub hunting_grounds: bool,
     /// `ArchBot.MaxTravelUnits` : distance au plus d'un terrain de chasse choisi (le voyage se fait à pied).
     pub max_travel_units: f64,
+    /// `ArchBot.Shopping` : un bot autonome va chez le marchand racheter des potions et vendre son butin.
+    pub shopping: bool,
+    /// `ArchBot.PotionStock` : potions de vie visées après un passage chez le marchand (la moitié en mana pour un
+    /// lanceur de sorts) ; le bot y retourne quand il en a le quart ou moins.
+    pub potion_stock: u32,
     /// `ArchBot.TargetLevelBelow`, `ArchBot.TargetLevelAbove` : fenêtre de niveau des cibles.
     pub target_level_below: i32,
     pub target_level_above: i32,
@@ -103,6 +108,8 @@ impl Default for BotConfig {
             pickup_radius: 1500.0,
             hunting_grounds: true,
             max_travel_units: 50_000.0,
+            shopping: true,
+            potion_stock: 20,
             target_level_below: 6,
             target_level_above: 2,
             flee_hp_pct: 20.0,
@@ -148,6 +155,8 @@ pub const KEYS: &[&str] = &[
     "ArchBot.PickupRadius",
     "ArchBot.HuntingGrounds",
     "ArchBot.MaxTravelUnits",
+    "ArchBot.Shopping",
+    "ArchBot.PotionStock",
     "ArchBot.TargetLevelBelow",
     "ArchBot.TargetLevelAbove",
     "ArchBot.FleeHpPercent",
@@ -281,6 +290,8 @@ impl BotConfig {
             pickup_radius: r.bounded("ArchBot.PickupRadius", d.pickup_radius, 100.0, 2000.0),
             hunting_grounds: r.flag("ArchBot.HuntingGrounds", d.hunting_grounds),
             max_travel_units: r.bounded("ArchBot.MaxTravelUnits", d.max_travel_units, 0.0, 1_000_000.0),
+            shopping: r.flag("ArchBot.Shopping", d.shopping),
+            potion_stock: r.bounded("ArchBot.PotionStock", d.potion_stock, 0, 200),
             target_level_below: r.bounded("ArchBot.TargetLevelBelow", d.target_level_below, 0, 120),
             target_level_above: r.bounded("ArchBot.TargetLevelAbove", d.target_level_above, 0, 120),
             flee_hp_pct: r.bounded("ArchBot.FleeHpPercent", d.flee_hp_pct, 0.0, 100.0),

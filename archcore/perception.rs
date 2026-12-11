@@ -100,6 +100,7 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
         home,
         money: p.ch.money,
         skill_points: f.dirt[skills::DIRT_SKILL_POINT],
+        junk_items: super::merchant::junk(ctx, st, sid).len() as u32,
     };
     let mut out = Perception::new(now, me, terrain);
     // Monstres visibles (vivants ou cadavres) à portée de perception, avec leurs agresseurs réels.

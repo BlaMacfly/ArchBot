@@ -74,6 +74,8 @@ pub struct BrainStats {
     pub stuck: u32,
     /// Départs vers un terrain de chasse de son niveau (voir `ArchBot.HuntingGrounds`).
     pub relocations: u32,
+    /// Passages chez un marchand (vente du butin, achat de potions).
+    pub shop_visits: u32,
     /// Niveaux gagnés depuis l'entrée en jeu.
     pub level_ups: u32,
     /// Expérience gagnée et perdue (pénalité de mort) depuis l'entrée en jeu, en 64 bits.
@@ -96,6 +98,11 @@ const TRAVEL_LEG: f64 = 8000.0;
 /// Étapes sans chemin ou bloquées avant d'abandonner un terrain de chasse, et durée de son écart.
 const TRAVEL_FAILS: u32 = 3;
 const REFUSE_GROUND_FOR: Duration = Duration::from_secs(600);
+/// Distance au marchand pour commercer (le serveur accepte 600 unités plus sa marge).
+const SHOP_REACH: f64 = 450.0;
+/// Course chez le marchand : durée au plus, puis attente avant la suivante.
+const ERRAND_TIMEOUT: Duration = Duration::from_secs(600);
+const ERRAND_COOLDOWN: Duration = Duration::from_secs(300);
 const RESURRECT_RETRY: Duration = Duration::from_secs(5);
 /// Rayon de « laisse » d'un compagnon offensif autour de son maître.
 const AGGRESSIVE_LEASH: f64 = 1500.0;
@@ -136,6 +143,11 @@ pub struct Brain {
     travel_fails: u32,
     /// Terrains de chasse écartés (inaccessibles) jusqu'à l'instant donné.
     refused: Vec<(Pos, Instant)>,
+    /// Course chez le marchand en cours (où l'aborder), son début, ses étapes manquées, et la prochaine permise.
+    errand: Option<Pos>,
+    errand_since: Option<Instant>,
+    errand_fails: u32,
+    next_errand: Option<Instant>,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
     progress: Option<(i32, u64)>,
     rng: StdRng,
@@ -174,6 +186,10 @@ impl Brain {
             travel: None,
             travel_fails: 0,
             refused: Vec::new(),
+            errand: None,
+            errand_since: None,
+            errand_fails: 0,
+            next_errand: None,
             progress: None,
             rng: StdRng::seed_from_u64(seed),
         }
@@ -187,6 +203,11 @@ impl Brain {
     /// Terrain de chasse vers lequel le bot voyage, s'il y en a un.
     pub fn travel(&self) -> Option<Pos> {
         self.travel
+    }
+
+    /// Marchand vers lequel le bot se rend, s'il y en a un.
+    pub fn errand(&self) -> Option<Pos> {
+        self.errand
     }
 
     /// Facteur courant du rayon d'exploration.
@@ -291,7 +312,7 @@ impl Brain {
             Mode::Companion(c) => format!("compagnon de {} ({}, {})", c.master_name, c.stance.name(), match c.order { Order::Follow => "suit".to_string(), Order::Stay(_) => "reste".to_string() }),
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} passage(s) chez le marchand{}, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -301,6 +322,8 @@ impl Brain {
             self.stats.loots,
             self.stats.relocations,
             self.travel.map(|t| format!(" (en route vers {:.0}, {:.0})", t.x, t.z)).unwrap_or_default(),
+            self.stats.shop_visits,
+            if self.errand.is_some() { " (en route)" } else { "" },
             self.stats.level_ups,
             self.stats.exp_gained
         )
@@ -400,6 +423,17 @@ impl Brain {
             self.explore_scale = 1.0;
             self.dry = 0;
             self.target = None;
+        }
+
+        // Potions presque épuisées ou sac plein : course chez le marchand (plus de nouvelle proie en route).
+        if threat.count == 0 && self.target.is_none() && !p.me.in_combat {
+            if let Some(m) = self.wants_errand(p, cfg) {
+                self.errand = Some(m);
+                self.errand_since = Some(now);
+                self.errand_fails = 0;
+                self.nav.clear();
+                self.idle_until = None;
+            }
         }
 
         // Butin à portée, sans agresseur : ramassé avant d'engager un nouveau monstre.
@@ -586,7 +620,7 @@ impl Brain {
         } else {
             match &self.mode {
                 Mode::Autonomous => {
-                    let fit = me.hp_ratio() * 100.0 >= cfg.engage_hp_pct && self.state != BotState::Recovering;
+                    let fit = me.hp_ratio() * 100.0 >= cfg.engage_hp_pct && self.state != BotState::Recovering && self.errand.is_none();
                     if fit {
                         targeting::pick_autonomous(me, &p.monsters, cfg, &bl)
                     } else {
@@ -680,6 +714,32 @@ impl Brain {
 
     fn explore_tick(&mut self, p: &Perception, cfg: &BotConfig, out: &mut Vec<Action>) {
         let now = p.now;
+        if let Some(m) = self.errand {
+            if p.me.pos.dist2d(m) <= SHOP_REACH {
+                if p.me.moving() {
+                    out.push(Action::Stop);
+                }
+                let hp = cfg.potion_stock.saturating_sub(p.me.hp_potions);
+                let mp = if p.me.class == ClassKind::Caster { (cfg.potion_stock / 2).saturating_sub(p.me.mp_potions) } else { 0 };
+                out.push(Action::Shop { hp_potions: hp, mp_potions: mp });
+                self.stats.shop_visits += 1;
+                self.end_errand(now);
+                // Retour au terrain de chasse s'il est loin d'ici.
+                if let Some(c) = self.camp {
+                    if self.travel.is_none() && c.dist2d(p.me.pos) > cfg.explore_radius.max(1500.0) {
+                        self.travel = Some(c);
+                        self.travel_fails = 0;
+                    }
+                }
+                self.nav.clear();
+                self.idle_until = Some(now + Duration::from_secs(3));
+                self.enter(BotState::Idle, now, "shopped");
+                return;
+            }
+            if self.errand_since.is_some_and(|t| now.saturating_duration_since(t) > ERRAND_TIMEOUT) {
+                self.end_errand(now);
+            }
+        }
         if self.state == BotState::Exploring {
             match self.nav.step(p.terrain, p.me.pos, p.me.dest, now) {
                 NavStep::Move(wp) => out.push(Action::MoveTo(wp)),
@@ -709,7 +769,7 @@ impl Brain {
                         }
                     } else {
                         out.push(Action::Stop);
-                        self.travel_failed(now);
+                        self.route_failed(now);
                         self.idle_until = Some(now + Duration::from_secs(3));
                         self.enter(BotState::Idle, now, "stuck");
                     }
@@ -725,13 +785,13 @@ impl Brain {
         }
         if let Some(goal) = self.pick_explore_goal(p, cfg) {
             if self.nav.set_goal(p.terrain, p.me.pos, goal, now) {
-                self.enter(BotState::Exploring, now, if self.travel.is_some() { "travel" } else { "explore" });
+                self.enter(BotState::Exploring, now, if self.errand.is_some() { "shop" } else if self.travel.is_some() { "travel" } else { "explore" });
                 if let NavStep::Move(wp) = self.nav.step(p.terrain, p.me.pos, p.me.dest, now) {
                     out.push(Action::MoveTo(wp));
                 }
                 return;
             }
-            self.travel_failed(now);
+            self.route_failed(now);
         }
         self.idle_until = Some(now + Duration::from_secs(5));
         if self.state != BotState::Idle {
@@ -745,6 +805,14 @@ impl Brain {
         // Bot déplacé très loin de son centre d'exploration (téléporté par un MJ, portail, résurrection ailleurs) :
         // un but tiré autour d'un centre à des dizaines de milliers d'unités n'aurait pas de chemin et le bot
         // resterait inactif. Il chasse alors là où il est.
+        // Course chez le marchand : étape suivante (l'arrivée est traitée par `explore_tick`).
+        if let Some(m) = self.errand {
+            let leg = self.travel_leg(p, m);
+            if leg.is_none() {
+                self.route_failed(p.now);
+            }
+            return leg;
+        }
         // Voyage vers un terrain de chasse : étape suivante, ou arrivée (le terrain devient le centre de chasse).
         if let Some(t) = self.travel {
             if t.dist2d(p.me.pos) <= cfg.explore_radius.max(1500.0) {
@@ -756,7 +824,7 @@ impl Brain {
             } else {
                 let leg = self.travel_leg(p, t);
                 if leg.is_none() {
-                    self.travel_failed(p.now);
+                    self.route_failed(p.now);
                 }
                 return leg;
             }
@@ -826,6 +894,39 @@ impl Brain {
             }
         }
         None
+    }
+
+    /// Course chez le marchand voulue : potions de vie au quart du stock visé ou moins (et de quoi en racheter cinq),
+    /// ou sac presque plein d'objets vendables ; bot autonome, marchand connu, pas de course récente.
+    fn wants_errand(&self, p: &Perception, cfg: &BotConfig) -> Option<Pos> {
+        if !cfg.shopping || self.errand.is_some() || !matches!(self.mode, Mode::Autonomous) || self.next_errand.is_some_and(|t| p.now < t) {
+            return None;
+        }
+        let m = p.merchant?;
+        let low = cfg.potion_stock > 0 && p.me.hp_potions <= cfg.potion_stock / 4 && m.potion_price > 0 && p.me.money >= m.potion_price * 5;
+        let full = p.me.free_slots <= 2 && p.me.junk_items >= 3;
+        (low || full).then_some(m.pos)
+    }
+
+    /// Fin d'une course chez le marchand (faite, trop longue ou impossible) : la suivante attend `ERRAND_COOLDOWN`.
+    fn end_errand(&mut self, now: Instant) {
+        self.errand = None;
+        self.errand_since = None;
+        self.errand_fails = 0;
+        self.next_errand = Some(now + ERRAND_COOLDOWN);
+    }
+
+    /// Une étape sans chemin ou bloquée : comptée pour la course chez le marchand si elle est en cours (abandonnée au
+    /// troisième échec), sinon pour le voyage vers un terrain de chasse.
+    fn route_failed(&mut self, now: Instant) {
+        if self.errand.is_some() {
+            self.errand_fails += 1;
+            if self.errand_fails >= TRAVEL_FAILS {
+                self.end_errand(now);
+            }
+        } else {
+            self.travel_failed(now);
+        }
     }
 
     /// Une étape du voyage sans chemin ou bloquée : au troisième échec, le terrain est écarté dix minutes et le

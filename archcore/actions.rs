@@ -89,6 +89,7 @@ pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Actio
             let p = packet(s, Fields::new(s).with(0, party::mgmt::LEAVE))?;
             party::on_management(ctx, st, sid, &p);
         }
+        Action::Shop { hp_potions, mp_potions } => super::merchant::shop(world, st, sid, hp_potions, mp_potions).await?,
         Action::Note(text) => {
             if let Some(p) = st.players.get(&sid) {
                 debug!("[archbot] {} : {text}", p.ch.name);

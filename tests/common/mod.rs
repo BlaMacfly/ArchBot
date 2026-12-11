@@ -107,6 +107,9 @@ pub struct Sim {
     pub hunting_grounds: Vec<Pos>,
     /// Rayon de perception des monstres (aucun : tous sont vus, comme dans les premiers scénarios).
     pub scan_radius: Option<f64>,
+    /// Marchand proposé au bot ; `shops` : passages réussis (à 600 unités au plus, comme le serveur).
+    pub merchant: Option<MerchantView>,
+    pub shops: u32,
 }
 
 impl Sim {
@@ -138,6 +141,8 @@ impl Sim {
             state_since: (BotState::Idle, 0.0),
             hunting_grounds: Vec::new(),
             scan_radius: None,
+            merchant: None,
+            shops: 0,
         }
     }
 
@@ -178,6 +183,7 @@ impl Sim {
         }
         p.master = self.master.clone();
         p.hunting_grounds = self.hunting_grounds.clone();
+        p.merchant = self.merchant;
         p
     }
 
@@ -231,6 +237,18 @@ impl Sim {
                     }
                 }
                 Action::Cast { .. } => self.casts += 1,
+                Action::Shop { hp_potions, .. } => {
+                    if let Some(m) = self.merchant.filter(|m| m.pos.dist2d(self.me.pos) <= 650.0) {
+                        // Vente : 10 pièces par objet ; achat : autant de potions que demandé et payable.
+                        self.me.money += 10 * self.me.junk_items as u64;
+                        self.me.free_slots += self.me.junk_items;
+                        self.me.junk_items = 0;
+                        let n = (*hp_potions as u64).min(self.me.money / m.potion_price.max(1)) as u32;
+                        self.me.money -= n as u64 * m.potion_price;
+                        self.me.hp_potions += n;
+                        self.shops += 1;
+                    }
+                }
                 _ => {}
             }
         }

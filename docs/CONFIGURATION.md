@@ -30,7 +30,9 @@ signalée ; tout est écrit dans le journal du serveur. Chaque clé est lue par 
 | `ArchBot.ExploreRadius` | 3000 | 0–50000 | Rayon d'exploration autour du point d'ancrage (élargi jusqu'à ×6 tant qu'aucune proie n'est trouvée, recentré sur le terrain de chasse ensuite) |
 | `ArchBot.PickupRadius` | 1500 | 100–2000 | Distance de ramassage |
 | `ArchBot.HuntingGrounds` | 1 | 0, 1 | Sans proie à sa mesure (trois explorations de suite), un bot autonome part à pied vers un terrain de chasse de son niveau (six monstres de sa fenêtre au moins) ; un terrain inaccessible est écarté dix minutes |
-| `ArchBot.MaxTravelUnits` | 50000 | 0–1000000 | Distance au plus d'un terrain de chasse choisi |
+| `ArchBot.MaxTravelUnits` | 50000 | 0–1000000 | Distance au plus d'un terrain de chasse ou d'un marchand choisi |
+| `ArchBot.Shopping` | 1 | 0, 1 | Un bot autonome à court de potions, ou au sac presque plein, va chez le marchand : vente du butin sans usage, achat de potions |
+| `ArchBot.PotionStock` | 20 | 0–200 | Potions de vie visées après un passage (la moitié en mana pour un lanceur de sorts) ; retour au marchand au quart |
 | `ArchBot.TargetLevelBelow` / `Above` | 6 / 2 | 0–120 | Fenêtre de niveau des cibles choisies |
 | `ArchBot.FleeHpPercent` | 20 | 0–100 | Fuite sous ce % de PV (sans potion, en surnombre ou face à plus fort) ; 0 : jamais |
 | `ArchBot.RestHpPercent` / `RestUntilPercent` | 45 / 85 | 0–100 | Repos hors combat entre ces deux seuils |

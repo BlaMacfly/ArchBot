@@ -159,6 +159,8 @@ pub struct SelfView {
     pub money: u64,
     /// Points de compétence disponibles (facteur « dirt » 5) : des compétences peuvent être apprises.
     pub skill_points: i32,
+    /// Objets du sac qu'un marchand reprendrait et dont le bot n'a pas l'usage (butin, équipement moins bon).
+    pub junk_items: u32,
 }
 
 impl Default for SelfView {
@@ -191,6 +193,7 @@ impl Default for SelfView {
             home: Pos::default(),
             money: 0,
             skill_points: 0,
+            junk_items: 0,
         }
     }
 }
@@ -312,6 +315,15 @@ pub struct Perception<'a> {
     /// Terrains de chasse proposés par l'hôte pour le niveau du bot (centres de zones peuplées de monstres de sa
     /// fenêtre de niveau), du plus proche au plus lointain ; vide si l'hôte n'en propose pas.
     pub hunting_grounds: Vec<Pos>,
+    /// Marchand le plus proche qui vend une potion de vie à la mesure du bot (s'il y en a un à distance de voyage).
+    pub merchant: Option<MerchantView>,
+}
+
+/// Un marchand vu par le moteur : où l'aborder, et le prix d'une potion de vie à la mesure du bot (sans la taxe).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MerchantView {
+    pub pos: Pos,
+    pub potion_price: u64,
 }
 
 impl<'a> Perception<'a> {
@@ -327,6 +339,7 @@ impl<'a> Perception<'a> {
             terrain,
             real_player_near: true,
             hunting_grounds: Vec::new(),
+            merchant: None,
         }
     }
 
@@ -366,6 +379,9 @@ pub enum Action {
     Whisper { to: EntityId, text: String },
     PartyInvite(EntityId),
     PartyLeave,
+    /// Chez le marchand à portée : vendre les objets sans usage, puis acheter ces nombres de potions de vie et de
+    /// mana au plus (l'hôte applique prix, taxe et place dans le sac).
+    Shop { hp_potions: u32, mp_potions: u32 },
     /// Trace pour le journal de l'hôte (mode debug).
     Note(String),
 }
@@ -388,6 +404,7 @@ impl Action {
             Action::Whisper { .. } => "whisper",
             Action::PartyInvite(_) => "party_invite",
             Action::PartyLeave => "party_leave",
+            Action::Shop { .. } => "shop",
             Action::Note(_) => "note",
         }
     }

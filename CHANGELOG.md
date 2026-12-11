@@ -1,5 +1,24 @@
 # Journal des versions
 
+## Non publié — 2026-12-11 (marchands)
+
+- **Marchands** (`ArchBot.Shopping`, `ArchBot.PotionStock`) : un bot autonome qui n'a plus que le quart de ses potions
+  de vie (et de quoi en racheter cinq), ou dont le sac est presque plein d'objets sans usage, va chez le marchand le
+  plus proche qui vend une potion à sa mesure. Il n'engage plus de nouvelle proie en route, y vend son butin sans usage,
+  rachète des potions de vie (et de mana pour un lanceur de sorts), puis retourne à son terrain de chasse.
+- Adaptateur `archcore/merchant.rs` : marchands de potions recensés, objets sans usage (ni potions, ni consommables,
+  ni objets de quête, d'événement ou payants, ni équipement meilleur que le sien), passage par les paquets du client
+  (0x32) : prix, taxe, portée et place dans le sac du serveur.
+- Passages au journal, dans `/bot stats` et dans le statut d'un bot.
+- Vérifié : ArchBot 54 tests (3 scénarios de plus), ArchCore patché 420 tests, `sim bots` 16/16 ; 10 bots 6 min sur le
+  serveur de test : 29 marchands, 7 passages chez 3 marchands, 0 erreur. Patch d'ArchCore inchangé.
+
+EN — Merchants: an autonomous bot low on health potions, or with a bag nearly full of useless items, walks to the
+nearest merchant selling a potion it can drink, sells its useless loot, buys potions (and mana potions for casters) and
+returns to its hunting ground. The adapter replays the client's shop packets, so the server's prices, tax, range and
+bag rules apply. New keys `ArchBot.Shopping` and `ArchBot.PotionStock`. 54 engine tests, 420 patched ArchCore tests,
+`sim bots` 16/16, 6-minute live run with 10 bots (7 shop visits, no error).
+
 ## Non publié — 2026-12-11 (terrains de chasse)
 
 - **Terrains de chasse par niveau** (`ArchBot.HuntingGrounds`, `ArchBot.MaxTravelUnits`) : l'adaptateur range les points

@@ -294,7 +294,7 @@ Détail et réponses des bots : [docs/COMMANDES.md](docs/COMMANDES.md).
 ### Tests
 
 ```bash
-cargo test                                            # moteur : 38 tests unitaires + 13 scénarios en monde simulé
+cargo test                                            # moteur : 38 tests unitaires + 16 scénarios en monde simulé
 # avec ArchCore patché et un serveur de test (ARCHCORE_CONF_DIR) :
 archcore sim bots gmtest gmtest GmTest 3              # 16 vérifications de bout en bout, vrai protocole
 archcore sim bots gmtest gmtest GmTest load 1,10,25,50,100   # test de charge, 60 s de mesure par palier

@@ -7,7 +7,7 @@
 //! `ArchBot.FarTickDivisor`. Une entrée en jeu au plus par `ArchBot.SpawnIntervalMs`.
 
 use super::persistence::{self, BotRow};
-use super::{actions, grounds, lifecycle, perception, Shared};
+use super::{actions, grounds, lifecycle, merchant, perception, Shared};
 use crate::world::{World, WorldState};
 use crate::{info, warn};
 use archbot::population::SpawnPacer;
@@ -39,8 +39,11 @@ pub struct BotEntry {
     /// Terrains de chasse proposés au moteur, calculés pour (niveau, instant) ; refaits à chaque niveau et chaque minute.
     pub grounds: Vec<Pos>,
     pub grounds_for: Option<(i32, Instant)>,
-    /// Départs vers un terrain de chasse déjà annoncés au journal.
+    /// Marchand proposé au moteur (refait avec les terrains de chasse).
+    pub merchant: Option<archbot::world::MerchantView>,
+    /// Départs vers un terrain de chasse déjà annoncés au journal, passages chez le marchand déjà comptés.
     pub relocations_seen: u32,
+    pub shops_seen: u32,
 }
 
 pub struct Manager {
@@ -59,6 +62,8 @@ pub struct Manager {
     tick: u64,
     /// Terrains de chasse du monde, calculés au premier tour (les monstres sont alors chargés).
     grounds: Option<grounds::Grounds>,
+    /// Marchands qui vendent des potions, recensés au premier tour.
+    merchants: Option<merchant::Merchants>,
 }
 
 impl Manager {
@@ -76,6 +81,7 @@ impl Manager {
             metrics: Metrics::default(),
             tick: 0,
             grounds: None,
+            merchants: None,
         }
     }
 
@@ -118,7 +124,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, relocations_seen: 0 });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, relocations_seen: 0, shops_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -243,6 +249,11 @@ impl Manager {
             info!("[archbot] {} terrain(s) de chasse tirés des points d'apparition des monstres", g.list.len());
             self.grounds = Some(g);
         }
+        if self.cfg.shopping && self.merchants.is_none() {
+            let m = merchant::Merchants::build(&world.ctx);
+            info!("[archbot] {} marchand(s) de potions", m.list.len());
+            self.merchants = Some(m);
+        }
         let mut thought = 0usize;
         for (i, sid) in sids.into_iter().enumerate() {
             if (i as u64) % slices != my_slice {
@@ -253,9 +264,12 @@ impl Manager {
                 None => continue,
             };
             // Terrains de chasse de son niveau (bots autonomes), refaits à chaque niveau gagné et chaque minute.
-            if let (Some(g), Some(e), Some(pl)) = (&self.grounds, self.bots.get_mut(&sid), st.players.get(&sid)) {
+            if let (Some(e), Some(pl)) = (self.bots.get_mut(&sid), st.players.get(&sid)) {
                 if master.is_none() && e.grounds_for.is_none_or(|(lv, at)| lv != pl.ch.level || now.duration_since(at) >= Duration::from_secs(60)) {
-                    e.grounds = g.for_level(pl.ch.level, self.cfg.target_level_below, self.cfg.target_level_above, perception::to_pos(pl.ch.pos()), self.cfg.max_travel_units);
+                    if let Some(g) = &self.grounds {
+                        e.grounds = g.for_level(pl.ch.level, self.cfg.target_level_below, self.cfg.target_level_above, perception::to_pos(pl.ch.pos()), self.cfg.max_travel_units);
+                    }
+                    e.merchant = self.merchants.as_ref().and_then(|m| m.for_player(&world.ctx, pl, self.cfg.max_travel_units));
                     e.grounds_for = Some((pl.ch.level, now));
                 }
             }
@@ -263,6 +277,7 @@ impl Manager {
                 let Some(mut p) = perception::build(&world.ctx, st, sid, home, master, &self.cfg, now, &terrain) else { continue };
                 if master.is_none() {
                     p.hunting_grounds = self.bots.get(&sid).map(|e| e.grounds.clone()).unwrap_or_default();
+                    p.merchant = self.bots.get(&sid).and_then(|e| e.merchant);
                 }
                 if !p.real_player_near && self.cfg.far_tick_divisor > 1 && (self.tick / slices) % self.cfg.far_tick_divisor as u64 != 0 {
                     continue;
@@ -284,6 +299,10 @@ impl Manager {
                 self.metrics.level_ups += (s.level_ups - e.counted.2) as u64;
                 self.metrics.exp_gained = self.metrics.exp_gained.saturating_add(s.exp_gained - e.counted.3);
                 e.counted = (s.kills, s.deaths, s.level_ups, s.exp_gained);
+                if s.shop_visits > e.shops_seen {
+                    self.metrics.shop_visits += (s.shop_visits - e.shops_seen) as u64;
+                    e.shops_seen = s.shop_visits;
+                }
                 if s.relocations > e.relocations_seen {
                     self.metrics.relocations += (s.relocations - e.relocations_seen) as u64;
                     e.relocations_seen = s.relocations;

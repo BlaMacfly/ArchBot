@@ -72,6 +72,7 @@ Priorités d'un tour, de la plus haute à la plus basse :
 | cible morte | victoire comptée, terrain de chasse recentré ici |
 | butin | avant d'engager un nouveau monstre : objets dont le bot a le droit (propriété 30 s), à `PickupRadius`, sinon marche jusqu'à eux ; 15 s au plus, puis pause de 20 s |
 | progression | hors combat : `EquipUpgrades` toutes les 30 s, `LearnSkills` toutes les 60 s s'il a des points |
+| marchand | autonome, au calme : potions de vie au quart de `PotionStock` ou moins (et de quoi en racheter cinq), ou sac presque plein (2 places au plus) d'au moins 3 objets sans usage → course chez le marchand proposé par l'hôte : plus de nouvelle proie (riposte seulement), trajet par étapes comme un voyage ; à 450 unités, `Action::Shop` (vente puis achat par l'hôte), retour au terrain de chasse ; 10 min au plus, 5 min entre deux courses, abandon après trois étapes manquées |
 | repos | PV < `RestHpPercent` sans agresseur : immobile jusqu'à `RestUntilPercent` (régénération du serveur) |
 | mode | compagnon : suivi en formation (arc derrière le maître), `Stay` ; autonome : exploration |
 
@@ -98,6 +99,15 @@ trois explorations de suite sans proie de sa fenêtre (village sûr, bot qui a m
 le premier terrain au-delà de son rayon d'exploration, par étapes de 8000 unités au plus (chacune planifiée par
 l'A\*) ; à l'arrivée, le terrain devient son centre de chasse. Trois étapes sans chemin ou bloquées : le terrain est
 écarté dix minutes et le bot chasse là où il est. Chaque départ est écrit au journal et compté dans `/bot stats`.
+
+**Marchands** (`ArchBot.Shopping`, `archcore/merchant.rs`). L'adaptateur recense au premier tour les PNJ dont la
+boutique vend une potion de vie (au prix en or seul) et un point praticable où les aborder ; il propose à chaque bot
+autonome (`Perception::merchant`) le plus proche qui vend une potion qu'il peut boire, avec son prix. Le nombre
+d'objets sans usage du sac (`SelfView::junk_items`) exclut potions, parchemins, pierres, consommables, objets de
+quête, d'événement ou de la boutique payante, montures, objets verrouillés ou proposés à l'échange, et l'équipement
+meilleur que celui porté. `Action::Shop` rejoue les paquets du client (0x32 : ouverture, ventes, achats, fermeture) :
+prix, taxe de la région, portée du PNJ et place dans le sac sont ceux du serveur. L'achat prend la potion qui rend le
+plus et que le bot peut boire, pour 60 % de son argent au plus.
 
 ## Classes (`archbot::combat::classes`)
 
