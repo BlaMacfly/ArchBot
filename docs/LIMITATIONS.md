@@ -15,9 +15,12 @@
 - **Soins des alliés** : seul le soin de soi est utilisé ; les compétences « sur un ami » ne le sont pas.
 - **Compétences de zone, invocations, états spéciaux** : lancées comme des compétences offensives
   ordinaires, sans tactique propre.
-- **Point d'ancrage** : le village de la race ; les bots s'en éloignent progressivement pour chasser, mais ne
-  connaissent pas les zones par niveau. Un bot de haut niveau reste près de son village. Un bot déplacé à plus
-  de 36 000 unités (MJ, portail) chasse là où il est ; ce nouveau centre n'est pas enregistré en base.
+- **Terrains de chasse** : tirés des seuls points d'apparition (cases de 3000 unités, blocs de 3 × 3) ; le voyage se
+  fait à pied, par étapes de 8000 unités, sans portail ni téléportation : un terrain derrière une mer, dans un donjon
+  ou derrière un passage que la carte des segments ne connaît pas est essayé puis écarté dix minutes. Le centre de
+  chasse trouvé n'est pas enregistré en base : après un redémarrage, le bot repart de son village et retrouve un
+  terrain au bout de trois explorations sans proie. Un bot déplacé à plus de 36 000 unités (MJ, portail) chasse là où
+  il est.
 - **Un personnage au modèle 1724 (Scion)** est signalé par `archcore db-check` comme « modèle inconnu »
   (table `character_template`) : limitation du contrôle d'ArchCore, le modèle est bien jouable.
 - **Patch d'ArchCore** : écrit pour le commit `aa56905` de la branche `Core` ; à rejouer à la main si le
@@ -33,7 +36,7 @@
 ## Fonctionnalités futures
 
 - Réapprovisionnement chez les marchands, vente du butin inutile, réparation.
-- Zones de chasse par niveau (régions avec plage de niveaux dans `Regions::level_range`) et portails.
+- Portails et téléportation vers les terrains de chasse lointains.
 - Soins et renforcements des membres du groupe, rôles tank / dégâts / soutien actifs.
 - Quêtes simples (chasse) et dialogues avec les PNJ.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).

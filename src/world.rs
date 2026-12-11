@@ -309,6 +309,9 @@ pub struct Perception<'a> {
     pub terrain: &'a dyn Terrain,
     /// Un vrai joueur est assez près pour voir le bot (sinon l'hôte peut ralentir sa pensée).
     pub real_player_near: bool,
+    /// Terrains de chasse proposés par l'hôte pour le niveau du bot (centres de zones peuplées de monstres de sa
+    /// fenêtre de niveau), du plus proche au plus lointain ; vide si l'hôte n'en propose pas.
+    pub hunting_grounds: Vec<Pos>,
 }
 
 impl<'a> Perception<'a> {
@@ -323,6 +326,7 @@ impl<'a> Perception<'a> {
             master: None,
             terrain,
             real_player_near: true,
+            hunting_grounds: Vec::new(),
         }
     }
 

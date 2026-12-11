@@ -1,5 +1,24 @@
 # Journal des versions
 
+## Non publié — 2026-12-11 (terrains de chasse)
+
+- **Terrains de chasse par niveau** (`ArchBot.HuntingGrounds`, `ArchBot.MaxTravelUnits`) : l'adaptateur range les points
+  d'apparition des monstres en terrains (cases de 3000 unités, niveaux comptés sur un bloc de 3 × 3 cases,
+  `archcore/grounds.rs`) et propose à chaque bot autonome les trois plus proches qui conviennent à son niveau (six
+  monstres de sa fenêtre au moins, pas dominés par des plus forts). Après trois explorations de suite sans proie à sa
+  mesure, le cerveau part à pied vers l'un d'eux par étapes de 8000 unités ; à l'arrivée, il en fait son centre de
+  chasse. Un terrain inaccessible est écarté dix minutes après trois étapes manquées. Un bot de haut niveau ne reste
+  plus près de son village.
+- Départs écrits au journal (« part chasser vers … »), comptés dans `/bot stats` et dans le statut d'un bot.
+- Vérifié : ArchBot 51 tests (3 scénarios de plus : voyage, terrain inaccessible, option désactivée) ; ArchCore patché
+  420 tests (1 de plus pour les terrains) ; `archcore sim bots` 16 PASS sur 16 ; 10 bots 5 min sur le serveur de test :
+  14 524 terrains, 4 départs de 12 000 à 15 000 unités, trois bots arrivés, 0 erreur. Le patch d'ArchCore ne change pas.
+
+EN — Hunting grounds by level: the adapter groups monster spawn points into grounds and offers each autonomous bot the
+nearest ones that suit its level; after three explorations with no fitting prey, the bot walks there in 8,000-unit legs
+and hunts around it; an unreachable ground is set aside for ten minutes. New keys `ArchBot.HuntingGrounds` and
+`ArchBot.MaxTravelUnits`. 51 engine tests, 420 patched ArchCore tests, `sim bots` 16/16, 5-minute live run with 10 bots.
+
 ## Non publié — 2026-12-11
 
 ArchCore `aa56905` (30 commits après `7b94e5b` : langues et traductions des quêtes et des textes du client, règles de

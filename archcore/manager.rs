@@ -7,7 +7,7 @@
 //! `ArchBot.FarTickDivisor`. Une entrée en jeu au plus par `ArchBot.SpawnIntervalMs`.
 
 use super::persistence::{self, BotRow};
-use super::{actions, lifecycle, perception, Shared};
+use super::{actions, grounds, lifecycle, perception, Shared};
 use crate::world::{World, WorldState};
 use crate::{info, warn};
 use archbot::population::SpawnPacer;
@@ -36,6 +36,11 @@ pub struct BotEntry {
     /// Compteurs déjà reportés dans les métriques : victoires, morts, niveaux, expérience (64 bits).
     pub counted: (u32, u32, u32, u64),
     pub row: BotRow,
+    /// Terrains de chasse proposés au moteur, calculés pour (niveau, instant) ; refaits à chaque niveau et chaque minute.
+    pub grounds: Vec<Pos>,
+    pub grounds_for: Option<(i32, Instant)>,
+    /// Départs vers un terrain de chasse déjà annoncés au journal.
+    pub relocations_seen: u32,
 }
 
 pub struct Manager {
@@ -52,6 +57,8 @@ pub struct Manager {
     rng: StdRng,
     pub metrics: Metrics,
     tick: u64,
+    /// Terrains de chasse du monde, calculés au premier tour (les monstres sont alors chargés).
+    grounds: Option<grounds::Grounds>,
 }
 
 impl Manager {
@@ -68,6 +75,7 @@ impl Manager {
             rng: StdRng::seed_from_u64(seed),
             metrics: Metrics::default(),
             tick: 0,
+            grounds: None,
         }
     }
 
@@ -110,7 +118,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, relocations_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -230,6 +238,11 @@ impl Manager {
         let slices = n.div_ceil(self.cfg.bots_per_tick.max(1)).max(1) as u64;
         let my_slice = self.tick % slices;
         let terrain = perception::MapTerrain { ctx: &world.ctx };
+        if self.cfg.hunting_grounds && self.grounds.is_none() {
+            let g = grounds::Grounds::build(&world.ctx, st);
+            info!("[archbot] {} terrain(s) de chasse tirés des points d'apparition des monstres", g.list.len());
+            self.grounds = Some(g);
+        }
         let mut thought = 0usize;
         for (i, sid) in sids.into_iter().enumerate() {
             if (i as u64) % slices != my_slice {
@@ -239,8 +252,18 @@ impl Manager {
                 Some(e) => (e.home, e.brain.companion().map(|c| c.master)),
                 None => continue,
             };
+            // Terrains de chasse de son niveau (bots autonomes), refaits à chaque niveau gagné et chaque minute.
+            if let (Some(g), Some(e), Some(pl)) = (&self.grounds, self.bots.get_mut(&sid), st.players.get(&sid)) {
+                if master.is_none() && e.grounds_for.is_none_or(|(lv, at)| lv != pl.ch.level || now.duration_since(at) >= Duration::from_secs(60)) {
+                    e.grounds = g.for_level(pl.ch.level, self.cfg.target_level_below, self.cfg.target_level_above, perception::to_pos(pl.ch.pos()), self.cfg.max_travel_units);
+                    e.grounds_for = Some((pl.ch.level, now));
+                }
+            }
             let actions = {
-                let Some(p) = perception::build(&world.ctx, st, sid, home, master, &self.cfg, now, &terrain) else { continue };
+                let Some(mut p) = perception::build(&world.ctx, st, sid, home, master, &self.cfg, now, &terrain) else { continue };
+                if master.is_none() {
+                    p.hunting_grounds = self.bots.get(&sid).map(|e| e.grounds.clone()).unwrap_or_default();
+                }
                 if !p.real_player_near && self.cfg.far_tick_divisor > 1 && (self.tick / slices) % self.cfg.far_tick_divisor as u64 != 0 {
                     continue;
                 }
@@ -261,6 +284,13 @@ impl Manager {
                 self.metrics.level_ups += (s.level_ups - e.counted.2) as u64;
                 self.metrics.exp_gained = self.metrics.exp_gained.saturating_add(s.exp_gained - e.counted.3);
                 e.counted = (s.kills, s.deaths, s.level_ups, s.exp_gained);
+                if s.relocations > e.relocations_seen {
+                    self.metrics.relocations += (s.relocations - e.relocations_seen) as u64;
+                    e.relocations_seen = s.relocations;
+                    if let (Some(t), Some(pl)) = (e.brain.travel(), st.players.get(&sid)) {
+                        info!("[archbot] {} (niveau {}) part chasser vers {:.0}, {:.0} ({:.0} unités)", e.name, pl.ch.level, t.x, t.z, t.dist2d(perception::to_pos(pl.ch.pos())));
+                    }
+                }
             }
         }
         self.metrics.set_states(self.bots.values().map(|e| e.brain.state));

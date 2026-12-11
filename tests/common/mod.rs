@@ -103,6 +103,10 @@ pub struct Sim {
     pub blocked_steps: u32,
     pub max_state_stay: HashMap<BotState, f64>,
     state_since: (BotState, f64),
+    /// Terrains de chasse proposés au bot (comme l'hôte le ferait pour son niveau).
+    pub hunting_grounds: Vec<Pos>,
+    /// Rayon de perception des monstres (aucun : tous sont vus, comme dans les premiers scénarios).
+    pub scan_radius: Option<f64>,
 }
 
 impl Sim {
@@ -132,6 +136,8 @@ impl Sim {
             blocked_steps: 0,
             max_state_stay: HashMap::new(),
             state_since: (BotState::Idle, 0.0),
+            hunting_grounds: Vec::new(),
+            scan_radius: None,
         }
     }
 
@@ -147,6 +153,9 @@ impl Sim {
         let master = self.master.as_ref().map(|m| m.id);
         for m in &self.mobs {
             if !m.alive && m.died_at.is_none_or(|d| self.t - d > 20.0) {
+                continue;
+            }
+            if self.scan_radius.is_some_and(|r| m.pos.dist2d(self.me.pos) > r) {
                 continue;
             }
             p.monsters.push(MonsterView {
@@ -168,6 +177,7 @@ impl Sim {
             p.items.push(GroundItemView { id: i.id, pos: i.pos, mine: i.owner == self.me.id, gold: false });
         }
         p.master = self.master.clone();
+        p.hunting_grounds = self.hunting_grounds.clone();
         p
     }
 

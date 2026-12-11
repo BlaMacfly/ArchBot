@@ -7,10 +7,10 @@ serveur ; un test serveur ne prouve rien sur le rendu dans le client.
 
 ## 1. Tests unitaires du moteur (`cargo test` dans ArchBot)
 
-48 tests : 38 unitaires (géométrie, configuration et validation, états, A* et contournement, traversée des
+51 tests : 38 unitaires (géométrie, configuration et validation, états, A* et contournement, traversée des
 cellules, navigation et blocage, ciblage, survie, classes, formation, commandes, population, métriques,
 cerveau : riposte → butin → exploration, mort et résurrection, fuite et repos, compagnon, classe à distance,
-cible inaccessible, exploration qui s'éloigne puis campe, progression d'expérience en 64 bits, choix des bots à faire sortir quand la population visée baisse, bot déplacé loin de son point d'ancrage) et 10 scénarios dans un monde simulé
+cible inaccessible, exploration qui s'éloigne puis campe, progression d'expérience en 64 bits, choix des bots à faire sortir quand la population visée baisse, bot déplacé loin de son point d'ancrage) et 13 scénarios dans un monde simulé
 (`tests/scenarios.rs`) :
 
 | Test de la mission | Scénario | Résultat |
@@ -20,6 +20,7 @@ cible inaccessible, exploration qui s'éloigne puis campe, progression d'expéri
 | 4 — Autonomie | `autonomie_sur_la_duree` (900 s simulées, monstres qui réapparaissent, aucun état tenu anormalement ; 2,5 milliards d'expérience par victoire : gains comptés au-delà de 2³², montées de niveau) | PASS |
 | 5 — Compagnon | `compagnon_suit_et_repond_aux_commandes` (suivi, stay, come, défense du maître) | PASS |
 | mort / fuite / potions | `mort_resurrection_et_reprise`, `fuite_devant_le_surnombre`, `potions_en_combat` | PASS |
+| Terrains de chasse | `voyage_vers_un_terrain_de_son_niveau` (bot de niveau 20, village de monstres de niveau 3 : un départ, arrivée à 24 000 unités, 6 victoires sur place, aucun mur traversé), `terrain_inaccessible_abandonne` (terrain enclos : abandonné après trois étapes manquées, bot hors de l'enceinte), `terrains_de_chasse_desactives` | PASS |
 | 7 — Charge (moteur seul) | `cout_de_cent_cerveaux` : 100 cerveaux × 1000 tours, **1,06 µs par pensée** (débogage, monde simulé compris) | PASS |
 
 ## 2. Tests d'intégration serveur (`archcore sim bots`, vrai protocole)
@@ -161,9 +162,11 @@ vérifiés sur ce que le serveur envoie à un client simulé, qui lit les mêmes
 
 ## 5. Tests d'ArchCore
 
-Le 11 décembre 2026, ArchCore `aa56905` patché : 419 tests du serveur (dont 1 de l'adaptateur) et les 48 d'ArchBot
-passent ; `archcore sim bots gmtest gmtest GmTest 3` sur le serveur de test (bases `archcore_test_*`, population
-initiale 0) : **16 PASS, 0 FAIL** ; `sim lang` et `sim quest` OK avec le même exécutable, journal du serveur sans erreur.
+Le 11 décembre 2026, ArchCore `aa56905` patché : 420 tests du serveur (dont 2 de l'adaptateur : expérience en 64 bits,
+terrains de chasse par niveau) et les 51 d'ArchBot passent ; `archcore sim bots gmtest gmtest GmTest 3` sur le serveur de test (bases `archcore_test_*`, population
+initiale 0) : **16 PASS, 0 FAIL** ; `sim lang` et `sim quest` OK avec le même exécutable, journal du serveur sans erreur. Terrains de chasse : 14 524 terrains tirés des points d'apparition ; avec 10 bots
+autonomes pendant 5 min, quatre départs (niveaux 2 à 4, 12 000 à 15 000 unités, l'un vers les Vers verts au nord
+d'Anchorville), trois bots relevés en base à moins de 1500 unités de leur terrain, le quatrième en route ; 0 erreur.
 
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de

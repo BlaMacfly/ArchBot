@@ -72,6 +72,8 @@ pub struct BrainStats {
     pub loots: u32,
     pub explorations: u32,
     pub stuck: u32,
+    /// Départs vers un terrain de chasse de son niveau (voir `ArchBot.HuntingGrounds`).
+    pub relocations: u32,
     /// Niveaux gagnés depuis l'entrée en jeu.
     pub level_ups: u32,
     /// Expérience gagnée et perdue (pénalité de mort) depuis l'entrée en jeu, en 64 bits.
@@ -87,6 +89,13 @@ const BLACKLIST_FOR: Duration = Duration::from_secs(90);
 const EQUIP_EVERY: Duration = Duration::from_secs(30);
 const LEARN_EVERY: Duration = Duration::from_secs(60);
 const FLEE_CLEAR_AFTER: Duration = Duration::from_secs(3);
+/// Explorations de suite sans proie de sa fenêtre de niveau avant de chercher un autre terrain de chasse.
+const RELOCATE_AFTER: u32 = 3;
+/// Longueur d'une étape du voyage vers un terrain de chasse (le chemin de chaque étape est planifié à part).
+const TRAVEL_LEG: f64 = 8000.0;
+/// Étapes sans chemin ou bloquées avant d'abandonner un terrain de chasse, et durée de son écart.
+const TRAVEL_FAILS: u32 = 3;
+const REFUSE_GROUND_FOR: Duration = Duration::from_secs(600);
 const RESURRECT_RETRY: Duration = Duration::from_secs(5);
 /// Rayon de « laisse » d'un compagnon offensif autour de son maître.
 const AGGRESSIVE_LEASH: f64 = 1500.0;
@@ -120,6 +129,13 @@ pub struct Brain {
     /// Facteur du rayon d'exploration : grandit tant que les explorations ne croisent aucun monstre éligible
     /// (un village est sûr, il faut s'en éloigner pour chasser), retombe quand on en trouve.
     explore_scale: f64,
+    /// Explorations de suite terminées sans proie de sa fenêtre de niveau en vue.
+    dry: u32,
+    /// Terrain de chasse vers lequel le bot voyage, et étapes manquées en route.
+    travel: Option<Pos>,
+    travel_fails: u32,
+    /// Terrains de chasse écartés (inaccessibles) jusqu'à l'instant donné.
+    refused: Vec<(Pos, Instant)>,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
     progress: Option<(i32, u64)>,
     rng: StdRng,
@@ -154,6 +170,10 @@ impl Brain {
             attack_order: false,
             camp: None,
             explore_scale: 1.0,
+            dry: 0,
+            travel: None,
+            travel_fails: 0,
+            refused: Vec::new(),
             progress: None,
             rng: StdRng::seed_from_u64(seed),
         }
@@ -162,6 +182,11 @@ impl Brain {
     /// Terrain de chasse courant (dernier monstre tué), s'il y en a un.
     pub fn camp(&self) -> Option<Pos> {
         self.camp
+    }
+
+    /// Terrain de chasse vers lequel le bot voyage, s'il y en a un.
+    pub fn travel(&self) -> Option<Pos> {
+        self.travel
     }
 
     /// Facteur courant du rayon d'exploration.
@@ -266,7 +291,7 @@ impl Brain {
             Mode::Companion(c) => format!("compagnon de {} ({}, {})", c.master_name, c.stance.name(), match c.order { Order::Follow => "suit".to_string(), Order::Stay(_) => "reste".to_string() }),
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -274,6 +299,8 @@ impl Brain {
             self.stats.deaths,
             self.stats.flees,
             self.stats.loots,
+            self.stats.relocations,
+            self.travel.map(|t| format!(" (en route vers {:.0}, {:.0})", t.x, t.z)).unwrap_or_default(),
             self.stats.level_ups,
             self.stats.exp_gained
         )
@@ -371,6 +398,7 @@ impl Brain {
             // Un terrain de chasse : l'exploration se recentre ici.
             self.camp = Some(p.me.pos);
             self.explore_scale = 1.0;
+            self.dry = 0;
             self.target = None;
         }
 
@@ -663,8 +691,12 @@ impl Brain {
                     let prey_here = p.monsters.iter().any(|m| targeting::eligible(&p.me, m, cfg, &bl));
                     if prey_here {
                         self.explore_scale = 1.0;
-                    } else if self.camp.is_none() {
-                        self.explore_scale = (self.explore_scale * 1.5).min(MAX_EXPLORE_SCALE);
+                        self.dry = 0;
+                    } else {
+                        self.dry += 1;
+                        if self.camp.is_none() {
+                            self.explore_scale = (self.explore_scale * 1.5).min(MAX_EXPLORE_SCALE);
+                        }
                     }
                     self.idle_until = Some(now + Duration::from_millis(self.rng.gen_range(2000..8000)));
                     self.enter(BotState::Idle, now, "arrived");
@@ -677,6 +709,7 @@ impl Brain {
                         }
                     } else {
                         out.push(Action::Stop);
+                        self.travel_failed(now);
                         self.idle_until = Some(now + Duration::from_secs(3));
                         self.enter(BotState::Idle, now, "stuck");
                     }
@@ -692,12 +725,13 @@ impl Brain {
         }
         if let Some(goal) = self.pick_explore_goal(p, cfg) {
             if self.nav.set_goal(p.terrain, p.me.pos, goal, now) {
-                self.enter(BotState::Exploring, now, "explore");
+                self.enter(BotState::Exploring, now, if self.travel.is_some() { "travel" } else { "explore" });
                 if let NavStep::Move(wp) = self.nav.step(p.terrain, p.me.pos, p.me.dest, now) {
                     out.push(Action::MoveTo(wp));
                 }
                 return;
             }
+            self.travel_failed(now);
         }
         self.idle_until = Some(now + Duration::from_secs(5));
         if self.state != BotState::Idle {
@@ -711,6 +745,31 @@ impl Brain {
         // Bot déplacé très loin de son centre d'exploration (téléporté par un MJ, portail, résurrection ailleurs) :
         // un but tiré autour d'un centre à des dizaines de milliers d'unités n'aurait pas de chemin et le bot
         // resterait inactif. Il chasse alors là où il est.
+        // Voyage vers un terrain de chasse : étape suivante, ou arrivée (le terrain devient le centre de chasse).
+        if let Some(t) = self.travel {
+            if t.dist2d(p.me.pos) <= cfg.explore_radius.max(1500.0) {
+                self.camp = Some(t);
+                self.explore_scale = 1.0;
+                self.travel = None;
+                self.travel_fails = 0;
+                self.dry = 0;
+            } else {
+                let leg = self.travel_leg(p, t);
+                if leg.is_none() {
+                    self.travel_failed(p.now);
+                }
+                return leg;
+            }
+        } else if cfg.hunting_grounds && self.dry >= RELOCATE_AFTER {
+            // Plus de proie à sa mesure ici (village sûr, bot qui a monté de niveau) : un terrain de son niveau.
+            if let Some(g) = self.choose_ground(p, cfg) {
+                self.travel = Some(g);
+                self.travel_fails = 0;
+                self.dry = 0;
+                self.stats.relocations += 1;
+                return self.travel_leg(p, g);
+            }
+        }
         let center = self.camp.unwrap_or(p.me.home);
         if center.dist2d(p.me.pos) > cfg.explore_radius * MAX_EXPLORE_SCALE * 2.0 {
             self.camp = Some(p.me.pos);
@@ -731,6 +790,54 @@ impl Brain {
             }
         }
         None
+    }
+
+    /// Premier terrain de chasse proposé par l'hôte qui n'est ni ici (au-delà du rayon d'exploration), ni trop loin,
+    /// ni écarté récemment.
+    fn choose_ground(&mut self, p: &Perception, cfg: &BotConfig) -> Option<Pos> {
+        let now = p.now;
+        self.refused.retain(|(_, until)| now < *until);
+        let here = cfg.explore_radius.max(1500.0);
+        p.hunting_grounds
+            .iter()
+            .copied()
+            .filter(|g| {
+                let d = g.dist2d(p.me.pos);
+                d > here && d <= cfg.max_travel_units
+            })
+            .find(|g| !self.refused.iter().any(|(r, _)| r.dist2d(*g) < here))
+    }
+
+    /// Étape du voyage vers `t` : un point à `TRAVEL_LEG` au plus dans sa direction (le terrain lui-même s'il est
+    /// plus près), hors sol bloqué ; à défaut, des points un peu plus courts ou un peu décalés.
+    fn travel_leg(&self, p: &Perception, t: Pos) -> Option<Pos> {
+        let (dx, dz) = (t.x as f64 - p.me.pos.x as f64, t.z as f64 - p.me.pos.z as f64);
+        let d = dx.hypot(dz);
+        if d <= TRAVEL_LEG && !p.terrain.is_blocked(t.x as f64, t.z as f64) {
+            return Some(t);
+        }
+        let base = dz.atan2(dx);
+        for k in 0..9 {
+            let turn = [0.0, 0.25, -0.25, 0.5, -0.5, 0.0, 0.35, -0.35, 0.0][k];
+            let len = TRAVEL_LEG.min(d) * [1.0, 1.0, 1.0, 0.9, 0.9, 0.6, 0.6, 0.6, 0.3][k];
+            let (x, z) = (p.me.pos.x as f64 + len * (base + turn).cos(), p.me.pos.z as f64 + len * (base + turn).sin());
+            if !p.terrain.is_blocked(x, z) {
+                return Some(Pos::new(x as f32, p.terrain.height(x, z).unwrap_or(p.me.pos.y), z as f32));
+            }
+        }
+        None
+    }
+
+    /// Une étape du voyage sans chemin ou bloquée : au troisième échec, le terrain est écarté dix minutes et le
+    /// bot chasse là où il est.
+    fn travel_failed(&mut self, now: Instant) {
+        let Some(t) = self.travel else { return };
+        self.travel_fails += 1;
+        if self.travel_fails >= TRAVEL_FAILS {
+            self.refused.push((t, now + REFUSE_GROUND_FOR));
+            self.travel = None;
+            self.travel_fails = 0;
+        }
     }
 
     /// Classe du bot pour les rapports.

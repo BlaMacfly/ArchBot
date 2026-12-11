@@ -88,6 +88,17 @@ chaque point de passage. Une position qui n'avance plus pendant 3 s avec une des
 disque autour du point d'ancrage, dont le rayon grandit (×1,5 par exploration sans proie, ×6 au plus) jusqu'à
 ce qu'un monstre soit tué : le lieu devient le **terrain de chasse**, centre des explorations suivantes.
 
+**Terrains de son niveau** (`ArchBot.HuntingGrounds`). L'adaptateur range une fois, au premier tour, les points
+d'apparition des monstres ordinaires qu'on peut attaquer en cases de 3000 unités ; chaque case compte les niveaux
+des monstres de son bloc de 3 × 3 cases (`archcore/grounds.rs`). Pour chaque bot autonome, à chaque niveau gagné et
+chaque minute, il propose au moteur (`Perception::hunting_grounds`) les trois terrains les plus proches, à
+`MaxTravelUnits` au plus, qui comptent au moins six monstres de la fenêtre de niveau du bot et pas plus de monstres
+plus forts que de proies ; le point proposé est un point d'apparition sur sol praticable, hors région sûre. Après
+trois explorations de suite sans proie de sa fenêtre (village sûr, bot qui a monté de niveau), le cerveau part vers
+le premier terrain au-delà de son rayon d'exploration, par étapes de 8000 unités au plus (chacune planifiée par
+l'A\*) ; à l'arrivée, le terrain devient son centre de chasse. Trois étapes sans chemin ou bloquées : le terrain est
+écarté dix minutes et le bot chasse là où il est. Chaque départ est écrit au journal et compté dans `/bot stats`.
+
 ## Classes (`archbot::combat::classes`)
 
 D'après le champ `Class` du modèle : combattants (1, 3) au contact, archers (2) et lanceurs (4) à 90 % de

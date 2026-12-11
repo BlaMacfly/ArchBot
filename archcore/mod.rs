@@ -21,6 +21,7 @@
 
 pub mod actions;
 pub mod chat;
+pub mod grounds;
 pub mod lifecycle;
 pub mod manager;
 pub mod perception;

@@ -25,6 +25,8 @@ pub struct Metrics {
     pub deaths: u64,
     /// Niveaux et expérience gagnés par les bots (64 bits, comme l'expérience d'ArchCore).
     pub level_ups: u64,
+    /// Départs vers un terrain de chasse de son niveau.
+    pub relocations: u64,
     pub exp_gained: u64,
 }
 
@@ -86,8 +88,8 @@ impl Metrics {
         actions.sort();
         lines.push(format!("Actions : {}", if actions.is_empty() { "aucune".to_string() } else { actions.join(", ") }));
         lines.push(format!(
-            "Entrées {}, sorties {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, pensées {}, erreurs {}",
-            self.spawned, self.despawned, self.kills, self.deaths, self.level_ups, self.exp_gained, self.thoughts, self.errors
+            "Entrées {}, sorties {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, pensées {}, erreurs {}",
+            self.spawned, self.despawned, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.thoughts, self.errors
         ));
         lines.join("\n")
     }

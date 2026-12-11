@@ -44,6 +44,10 @@ pub struct BotConfig {
     pub explore_radius: f64,
     /// `ArchBot.PickupRadius` : distance de ramassage (le serveur refuse au-delà de 2000).
     pub pickup_radius: f64,
+    /// `ArchBot.HuntingGrounds` : un bot autonome sans proie à sa mesure part vers un terrain de chasse de son niveau.
+    pub hunting_grounds: bool,
+    /// `ArchBot.MaxTravelUnits` : distance au plus d'un terrain de chasse choisi (le voyage se fait à pied).
+    pub max_travel_units: f64,
     /// `ArchBot.TargetLevelBelow`, `ArchBot.TargetLevelAbove` : fenêtre de niveau des cibles.
     pub target_level_below: i32,
     pub target_level_above: i32,
@@ -97,6 +101,8 @@ impl Default for BotConfig {
             scan_radius: 4000.0,
             explore_radius: 3000.0,
             pickup_radius: 1500.0,
+            hunting_grounds: true,
+            max_travel_units: 50_000.0,
             target_level_below: 6,
             target_level_above: 2,
             flee_hp_pct: 20.0,
@@ -140,6 +146,8 @@ pub const KEYS: &[&str] = &[
     "ArchBot.ScanRadius",
     "ArchBot.ExploreRadius",
     "ArchBot.PickupRadius",
+    "ArchBot.HuntingGrounds",
+    "ArchBot.MaxTravelUnits",
     "ArchBot.TargetLevelBelow",
     "ArchBot.TargetLevelAbove",
     "ArchBot.FleeHpPercent",
@@ -271,6 +279,8 @@ impl BotConfig {
             scan_radius: r.bounded("ArchBot.ScanRadius", d.scan_radius, 500.0, 20_000.0),
             explore_radius: r.bounded("ArchBot.ExploreRadius", d.explore_radius, 0.0, 50_000.0),
             pickup_radius: r.bounded("ArchBot.PickupRadius", d.pickup_radius, 100.0, 2000.0),
+            hunting_grounds: r.flag("ArchBot.HuntingGrounds", d.hunting_grounds),
+            max_travel_units: r.bounded("ArchBot.MaxTravelUnits", d.max_travel_units, 0.0, 1_000_000.0),
             target_level_below: r.bounded("ArchBot.TargetLevelBelow", d.target_level_below, 0, 120),
             target_level_above: r.bounded("ArchBot.TargetLevelAbove", d.target_level_above, 0, 120),
             flee_hp_pct: r.bounded("ArchBot.FleeHpPercent", d.flee_hp_pct, 0.0, 100.0),

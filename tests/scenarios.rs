@@ -234,3 +234,70 @@ fn cout_de_cent_cerveaux() {
     assert!(per < 2000.0, "une pensée coûte {per:.0} µs");
     assert!(sims.iter().map(|(_, b)| b.stats.kills as u64).sum::<u64>() > 100);
 }
+
+/// Un bot de niveau 20 près d'un village peuplé de monstres de niveau 3 (hors de sa fenêtre) : un monde où il ne
+/// trouve rien à sa mesure, et un terrain de son niveau proposé à 24 000 unités.
+fn monde_sans_proie_a_sa_mesure(ground: Pos) -> Sim {
+    let mut me = warrior(1, Pos::new(0.0, 0.0, 0.0));
+    me.level = 20;
+    me.hp = 900;
+    me.hp_max = 900;
+    let mut sim = Sim::new(me);
+    sim.scan_radius = Some(4000.0);
+    for i in 0..4 {
+        sim.mobs.push(Mob::new(0x5000_0100 + i, Pos::new(800.0 * i as f32 - 1200.0, 0.0, 1500.0), 3, 40, 2));
+    }
+    for i in 0..6 {
+        let a = i as f32 * 1.05;
+        sim.mobs.push(Mob::new(0x5000_0200 + i, Pos::new(ground.x + 900.0 * a.cos(), 0.0, ground.z + 900.0 * a.sin()), 19 + (i as i32 % 3), 60, 3));
+    }
+    sim.hunting_grounds = vec![ground];
+    sim
+}
+
+/// Terrains de chasse : sans proie à sa mesure, le bot part vers le terrain de son niveau, y arrive, en fait son
+/// centre de chasse et y tue des monstres de sa fenêtre.
+#[test]
+fn voyage_vers_un_terrain_de_son_niveau() {
+    let ground = Pos::new(24_000.0, 0.0, 0.0);
+    let mut sim = monde_sans_proie_a_sa_mesure(ground);
+    let mut brain = Brain::new(11);
+    sim.run(&mut brain, &cfg(), 600.0, 0.5);
+    assert!(brain.stats.relocations >= 1, "départ vers le terrain : {:?} ; trace : {:?}", brain.stats, sim.trace);
+    assert!(sim.mobs[..4].iter().all(|m| m.alive), "les monstres de niveau 3 du village sont laissés");
+    let killed_there = sim.mobs[4..].iter().filter(|m| !m.alive || m.died_at.is_some()).count();
+    assert!(killed_there >= 1 || brain.stats.kills >= 1, "victoires sur le terrain : {:?}", brain.stats);
+    assert!(brain.camp().is_some_and(|c| c.dist2d(ground) <= 4000.0), "centre de chasse sur le terrain : {:?}", brain.camp());
+    assert_eq!(sim.blocked_steps, 0);
+}
+
+/// Terrains de chasse : un terrain enclos (aucun chemin) est abandonné après trois étapes manquées, et le bot reprend
+/// sa chasse sans rester bloqué.
+#[test]
+fn terrain_inaccessible_abandonne() {
+    let ground = Pos::new(24_000.0, 0.0, 0.0);
+    let mut sim = monde_sans_proie_a_sa_mesure(ground);
+    // Enceinte fermée autour du terrain (cases de 400 unités : 24 000 → case 60).
+    sim.terrain.wall_x(54, -6, 6);
+    sim.terrain.wall_x(66, -6, 6);
+    sim.terrain.wall_z(-6, 54, 66);
+    sim.terrain.wall_z(6, 54, 66);
+    let mut brain = Brain::new(12);
+    sim.run(&mut brain, &cfg(), 400.0, 0.5);
+    assert!(brain.stats.relocations >= 1, "départ vers le terrain : {:?}", brain.stats);
+    assert!(brain.travel().is_none(), "terrain abandonné ; trace : {:?}", sim.trace);
+    assert_eq!(sim.blocked_steps, 0, "aucun mur traversé");
+    assert!(sim.me.pos.dist2d(ground) > 4000.0, "le bot n'est pas entré dans l'enceinte");
+}
+
+/// Terrains de chasse désactivés (`ArchBot.HuntingGrounds = 0`) : le bot reste autour de son point d'ancrage.
+#[test]
+fn terrains_de_chasse_desactives() {
+    let ground = Pos::new(24_000.0, 0.0, 0.0);
+    let mut sim = monde_sans_proie_a_sa_mesure(ground);
+    let mut brain = Brain::new(13);
+    let cfg = BotConfig { hunting_grounds: false, ..cfg() };
+    sim.run(&mut brain, &cfg, 300.0, 0.5);
+    assert_eq!(brain.stats.relocations, 0);
+    assert!(sim.me.pos.dist2d(Pos::new(0.0, 0.0, 0.0)) <= 3000.0 * 6.0 + 500.0, "reste près de son ancrage : {:?}", sim.me.pos);
+}

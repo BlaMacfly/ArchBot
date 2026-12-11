@@ -137,6 +137,23 @@ ArchBot.ExploreRadius = 3000
 
 ArchBot.PickupRadius = 1500
 
+#    ArchBot.HuntingGrounds
+#        Un bot autonome qui ne trouve plus de proie à sa mesure (trois
+#        explorations de suite sans monstre de sa fenêtre de niveau) part à
+#        pied vers un terrain de chasse de son niveau : une zone où apparaissent
+#        au moins six monstres de sa fenêtre, pas dominée par des plus forts.
+#        Un terrain qu'il ne peut pas atteindre est écarté dix minutes.
+#        Défaut : 1 (0 : il reste autour de son point d'ancrage)
+
+ArchBot.HuntingGrounds = 1
+
+#    ArchBot.MaxTravelUnits
+#        Distance au plus, en unités, d'un terrain de chasse choisi (0 à
+#        1000000).
+#        Défaut : 50000
+
+ArchBot.MaxTravelUnits = 50000
+
 #    ArchBot.TargetLevelBelow, ArchBot.TargetLevelAbove
 #        Fenêtre de niveau des monstres qu'un bot autonome choisit : de son
 #        niveau - Below à son niveau + Above. Il riposte toujours à qui le frappe.
