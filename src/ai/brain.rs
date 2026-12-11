@@ -6,6 +6,7 @@
 //! Chaque décision ne s'appuie que sur la [`Perception`] : aucune donnée du serveur n'est devinée.
 
 use crate::ai::state::BotState;
+use crate::combat::support::{self, Ally};
 use crate::combat::{classes, survival, targeting};
 use crate::commands::{Command, HELP};
 use crate::config::BotConfig;
@@ -76,6 +77,9 @@ pub struct BrainStats {
     pub relocations: u32,
     /// Passages chez un marchand (vente du butin, achat de potions).
     pub shop_visits: u32,
+    /// Soins lancés sur un allié, renforcements lancés (sur soi ou un allié).
+    pub ally_heals: u32,
+    pub buffs: u32,
     /// Niveaux gagnés depuis l'entrée en jeu.
     pub level_ups: u32,
     /// Expérience gagnée et perdue (pénalité de mort) depuis l'entrée en jeu, en 64 bits.
@@ -90,6 +94,12 @@ const TARGET_TIMEOUT: Duration = Duration::from_secs(25);
 const BLACKLIST_FOR: Duration = Duration::from_secs(90);
 const EQUIP_EVERY: Duration = Duration::from_secs(30);
 const LEARN_EVERY: Duration = Duration::from_secs(60);
+/// Un soin ou un renforcement lancé n'est pas relancé sur la même cible avant ce délai (plus l'incantation) : le temps
+/// que son effet apparaisse, ou qu'un refus du serveur ne tourne pas en boucle.
+const HEAL_RETRY: Duration = Duration::from_secs(2);
+const BUFF_RETRY: Duration = Duration::from_secs(8);
+/// Un allié blessé plus loin que cela n'est pas rejoint pour un soin.
+const HEAL_REACH: f64 = 3000.0;
 const FLEE_CLEAR_AFTER: Duration = Duration::from_secs(3);
 /// Explorations de suite sans proie de sa fenêtre de niveau avant de chercher un autre terrain de chasse.
 const RELOCATE_AFTER: u32 = 3;
@@ -148,6 +158,8 @@ pub struct Brain {
     errand_since: Option<Instant>,
     errand_fails: u32,
     next_errand: Option<Instant>,
+    /// Soins et renforcements récents (compétence, cible, jusqu'à quand ne pas les relancer).
+    support_tries: Vec<(u32, EntityId, Instant)>,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
     progress: Option<(i32, u64)>,
     rng: StdRng,
@@ -190,6 +202,7 @@ impl Brain {
             errand_since: None,
             errand_fails: 0,
             next_errand: None,
+            support_tries: Vec::new(),
             progress: None,
             rng: StdRng::seed_from_u64(seed),
         }
@@ -312,7 +325,7 @@ impl Brain {
             Mode::Companion(c) => format!("compagnon de {} ({}, {})", c.master_name, c.stance.name(), match c.order { Order::Follow => "suit".to_string(), Order::Stay(_) => "reste".to_string() }),
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} passage(s) chez le marchand{}, {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} passage(s) chez le marchand{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -324,6 +337,8 @@ impl Brain {
             self.travel.map(|t| format!(" (en route vers {:.0}, {:.0})", t.x, t.z)).unwrap_or_default(),
             self.stats.shop_visits,
             if self.errand.is_some() { " (en route)" } else { "" },
+            self.stats.ally_heals,
+            self.stats.buffs,
             self.stats.level_ups,
             self.stats.exp_gained
         )
@@ -446,7 +461,7 @@ impl Brain {
                 self.nav.clear();
                 self.loot_since = None;
             }
-            self.combat_tick(p, t, &mut out);
+            self.combat_tick(p, cfg, t, &mut out);
             return out;
         }
         if self.state == BotState::Combat {
@@ -504,12 +519,28 @@ impl Brain {
             }
         }
 
-        // Repos.
+        // Soins et renforcements, au calme.
         let resting = self.state == BotState::Recovering;
         let master_far = match (&self.mode, &p.master) {
             (Mode::Companion(c), Some(m)) => p.me.pos.dist2d(m.pos) > c.follow_distance * 2.0,
             _ => false,
         };
+        if threat.count == 0 {
+            if p.me.casting && self.support_tries.iter().any(|t| t.2 > now) {
+                // Incantation de soutien en cours : un déplacement l'interromprait.
+                return out;
+            }
+            if let Some(a) = self.support(p, cfg, true, cfg.buffs, !master_far) {
+                if resting {
+                    self.enter(BotState::Idle, now, "support");
+                    out.push(Action::Rest(false));
+                }
+                out.extend(a);
+                return out;
+            }
+        }
+
+        // Repos.
         if survival::should_rest(&p.me, cfg, resting) && threat.count == 0 && !master_far {
             if !resting {
                 self.enter(BotState::Recovering, now, "rest");
@@ -645,15 +676,18 @@ impl Brain {
         pick
     }
 
-    fn combat_tick(&mut self, p: &Perception, t: EntityId, out: &mut Vec<Action>) {
+    fn combat_tick(&mut self, p: &Perception, cfg: &BotConfig, t: EntityId, out: &mut Vec<Action>) {
         let me = &p.me;
         let Some(m) = p.monster(t) else { return };
         let dist = me.pos.dist2d(m.pos);
         if !me.casting {
-            if let Some(s) = classes::pick_heal_skill(me, &p.skills) {
-                out.push(Action::Cast { skill: s.id, target: me.id });
+            // Soin (soi ou un allié à portée), sinon attaque, sinon renforcement s'il reste de quoi combattre.
+            if let Some(a) = self.support(p, cfg, true, false, false) {
+                out.extend(a);
             } else if let Some(s) = classes::pick_offensive_skill(me, &p.skills, dist) {
                 out.push(Action::Cast { skill: s.id, target: t });
+            } else if let Some(a) = self.support(p, cfg, false, cfg.buffs && me.mp_ratio() > 0.5, false) {
+                out.extend(a);
             }
         }
         let reach = classes::engagement_distance(me.class, me.attack_range) + m.hit_range;
@@ -898,6 +932,60 @@ impl Brain {
 
     /// Course chez le marchand voulue : potions de vie au quart du stock visé ou moins (et de quoi en racheter cinq),
     /// ou sac presque plein d'objets vendables ; bot autonome, marchand connu, pas de course récente.
+    /// Alliés à soutenir : membres du groupe et maître d'un compagnon, en vie (`ArchBot.HealAllies`).
+    fn allies<'p>(&self, p: &'p Perception, cfg: &BotConfig) -> Vec<Ally<'p>> {
+        if !cfg.heal_allies {
+            return Vec::new();
+        }
+        let members = p.me.party.as_ref().map(|pt| pt.members.as_slice()).unwrap_or(&[]);
+        let mut out: Vec<Ally> = p
+            .players
+            .iter()
+            .filter(|o| !o.dead && o.id != p.me.id && (members.contains(&o.id) || p.master.as_ref().is_some_and(|m| m.id == o.id)))
+            .map(|o| Ally { id: o.id, pos: o.pos, hp_ratio: o.hp_ratio(), effects: &o.effects })
+            .collect();
+        if let Some(m) = p.master.as_ref().filter(|m| !m.dead && !out.iter().any(|a| a.id == m.id)) {
+            out.push(Ally { id: m.id, pos: m.pos, hp_ratio: m.hp_ratio(), effects: &m.effects });
+        }
+        out
+    }
+
+    /// Soin (`heals`) ou renforcement (`buffs`) à donner : l'incantation (arrêt d'abord, un déplacement
+    /// l'interromprait) si la cible est à portée, sinon, avec `approach`, la course jusqu'à elle.
+    fn support(&mut self, p: &Perception, cfg: &BotConfig, heals: bool, buffs: bool, approach: bool) -> Option<Vec<Action>> {
+        let now = p.now;
+        self.support_tries.retain(|t| t.2 > now);
+        if p.me.casting || !heals && !buffs {
+            return None;
+        }
+        let allies = self.allies(p, cfg);
+        let tries = &self.support_tries;
+        let skip = |s: u32, t: EntityId| tries.iter().any(|x| x.0 == s && x.1 == t);
+        let plan = heals.then(|| support::pick_heal(&p.me, &allies, &p.skills, &skip)).flatten().or_else(|| buffs.then(|| support::pick_buff(&p.me, &allies, &p.skills, &skip)).flatten())?;
+        let d = p.me.pos.dist2d(plan.at);
+        if d <= plan.range {
+            let cast_ms = p.skills.iter().find(|s| s.id == plan.skill).map(|s| s.cast_ms).unwrap_or(0);
+            let retry = if plan.heal { HEAL_RETRY } else { BUFF_RETRY } + Duration::from_millis(cast_ms);
+            self.support_tries.push((plan.skill, plan.target, now + retry));
+            if plan.heal && plan.target != p.me.id {
+                self.stats.ally_heals += 1;
+            } else if !plan.heal {
+                self.stats.buffs += 1;
+            }
+            let mut out = Vec::new();
+            if p.me.moving() {
+                out.push(Action::Stop);
+            }
+            out.push(Action::Cast { skill: plan.skill, target: plan.target });
+            return Some(out);
+        }
+        if !approach || d > if plan.heal { HEAL_REACH } else { support::BUFF_REACH } {
+            return None;
+        }
+        let spot = p.me.pos.at_distance_from(plan.at, plan.range * 0.7);
+        Some(if p.me.dest.is_none_or(|dst| dst.dist2d(spot) > ARRIVAL_TOLERANCE) { vec![Action::MoveTo(spot)] } else { Vec::new() })
+    }
+
     fn wants_errand(&self, p: &Perception, cfg: &BotConfig) -> Option<Pos> {
         if !cfg.shopping || self.errand.is_some() || !matches!(self.mode, Mode::Autonomous) || self.next_errand.is_some_and(|t| p.now < t) {
             return None;

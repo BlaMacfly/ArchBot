@@ -3,5 +3,6 @@
 //! placer, quelle compétence lancer et quand se protéger.
 
 pub mod classes;
+pub mod support;
 pub mod survival;
 pub mod targeting;

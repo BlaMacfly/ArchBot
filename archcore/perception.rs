@@ -3,7 +3,7 @@
 //! avec les valeurs de SKILL_CONST.
 
 use crate::world::{skills, WorldCtx, WorldState};
-use archbot::world::{GroundItemView, MonsterView, PartyView, Perception, PlayerView, Pos, SelfView, SkillView, Terrain};
+use archbot::world::{ActiveEffect, GroundItemView, MonsterView, PartyView, Perception, PlayerView, Pos, SelfView, SkillView, Terrain};
 use archbot::{BotConfig, ClassKind};
 use archcore_net::Vec3;
 use std::time::Instant;
@@ -61,6 +61,19 @@ pub fn experience(needed: &[u64], level: i32, exp: u64) -> (u64, u64) {
     (next, before.saturating_add(exp))
 }
 
+/// Effets durables portés (les passives exceptées), avec leur famille.
+fn effects(p: &crate::world::Player) -> Vec<ActiveEffect> {
+    p.skills.effects.iter().filter(|e| e.ends_at.is_some()).map(|e| ActiveEffect { tid: e.tid, family: e.classify.0 }).collect()
+}
+
+/// Renforcement : compétence amie (elle ne frappe pas d'ennemi) qui laisse un effet durable et réel (modificateurs,
+/// états, purge répétée), sans soin, invocation, résurrection, zone au sol, transformation ni affaiblissement. Un sort
+/// à durée sans rien de tout cela (Invincible State, 20 s, aucune colonne d'effet) ne pose qu'une icône : écarté.
+fn buff(t: &skills::SkillTemplate, lv: &skills::SkillLevel) -> bool {
+    let real = lv.mods != Default::default() || lv.status != 0 || lv.purge_every_ms.is_some();
+    real && !t.hits_foes() && lv.leaves_effect(lv.status) && lv.heal.is_empty() && !lv.debuff && lv.summons_tid == 0 && !t.resurrection && t.at_field == 0 && !t.ground_guild() && t.transform_target == 0
+}
+
 /// Perception du bot `sid` ; `None` s'il n'est plus en jeu. `home` : point d'ancrage ; `master` : CID du maître
 /// d'un compagnon.
 pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master: Option<u32>, cfg: &BotConfig, now: Instant, terrain: &'a MapTerrain<'a>) -> Option<Perception<'a>> {
@@ -101,6 +114,7 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
         money: p.ch.money,
         skill_points: f.dirt[skills::DIRT_SKILL_POINT],
         junk_items: super::merchant::junk(ctx, st, sid).len() as u32,
+        effects: effects(p),
     };
     let mut out = Perception::new(now, me, terrain);
     // Monstres visibles (vivants ou cadavres) à portée de perception, avec leurs agresseurs réels.
@@ -140,7 +154,18 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
         if !o.sess.is_detached() && d <= far {
             real_player_near = true;
         }
-        let view = PlayerView { id: o.ch.id, name: o.ch.name.clone(), pos: to_pos(o.ch.pos()), level: o.ch.level, dead: o.dead, attacking: o.attack.map(|a| a.target), is_bot: o.sess.is_detached() };
+        let view = PlayerView {
+            id: o.ch.id,
+            name: o.ch.name.clone(),
+            pos: to_pos(o.ch.pos()),
+            level: o.ch.level,
+            dead: o.dead,
+            attacking: o.attack.map(|a| a.target),
+            is_bot: o.sess.is_detached(),
+            hp: o.factors.point[crate::character::POINT_HP],
+            hp_max: o.factors.point_max[0],
+            effects: effects(o),
+        };
         if Some(o.ch.id) == master {
             out.master = Some(view.clone());
         }
@@ -176,6 +201,12 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
             offensive: t.offensive(),
             heals: !lv.heal.is_empty(),
             on_self: t.on_self(),
+            on_friend: t.on_friend(),
+            party: t.party(),
+            buff: buff(t, lv),
+            area: lv.area_r,
+            duration_ms: lv.duration_ms,
+            family: lv.classify.0,
             needs_target: t.needs_target(),
             ready: o.ready_at.is_none_or(|r| now >= r),
             range: lv.range,
@@ -189,6 +220,21 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
 #[cfg(test)]
 mod tests {
     use super::experience;
+
+    #[test]
+    fn renforcement_reel_ou_sort_vide() {
+        use crate::world::skills::{SkillLevel, SkillTemplate};
+        // Invincible State : sur soi (target 100, zone 1), 20 s, aucune colonne d'effet : écarté.
+        let t = SkillTemplate { target: 100, range_code: 1, ..Default::default() };
+        let empty = SkillLevel { duration_ms: 20_000, ..Default::default() };
+        assert!(!super::buff(&t, &empty));
+        // Speed Attack : +18 % de vitesse d'attaque pendant 264 s.
+        let mut speed = SkillLevel { duration_ms: 264_000, ..Default::default() };
+        speed.mods.atk_speed_pct = 18.0;
+        assert!(super::buff(&t, &speed));
+        // Offensive : jamais un renforcement.
+        assert!(!super::buff(&SkillTemplate { target: 1, range_code: 1, ..Default::default() }, &speed));
+    }
 
     #[test]
     fn experience_cumulee_en_64_bits() {

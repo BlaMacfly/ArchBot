@@ -44,6 +44,9 @@ pub struct BotEntry {
     /// Départs vers un terrain de chasse déjà annoncés au journal, passages chez le marchand déjà comptés.
     pub relocations_seen: u32,
     pub shops_seen: u32,
+    /// Soins d'allié et renforcements déjà comptés.
+    pub heals_seen: u32,
+    pub buffs_seen: u32,
 }
 
 pub struct Manager {
@@ -124,7 +127,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, relocations_seen: 0, shops_seen: 0 });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, relocations_seen: 0, shops_seen: 0, heals_seen: 0, buffs_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -299,6 +302,14 @@ impl Manager {
                 self.metrics.level_ups += (s.level_ups - e.counted.2) as u64;
                 self.metrics.exp_gained = self.metrics.exp_gained.saturating_add(s.exp_gained - e.counted.3);
                 e.counted = (s.kills, s.deaths, s.level_ups, s.exp_gained);
+                if s.ally_heals > e.heals_seen {
+                    self.metrics.ally_heals += (s.ally_heals - e.heals_seen) as u64;
+                    e.heals_seen = s.ally_heals;
+                }
+                if s.buffs > e.buffs_seen {
+                    self.metrics.buffs += (s.buffs - e.buffs_seen) as u64;
+                    e.buffs_seen = s.buffs;
+                }
                 if s.shop_visits > e.shops_seen {
                     self.metrics.shop_visits += (s.shop_visits - e.shops_seen) as u64;
                     e.shops_seen = s.shop_visits;

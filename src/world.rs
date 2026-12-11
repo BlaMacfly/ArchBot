@@ -161,6 +161,8 @@ pub struct SelfView {
     pub skill_points: i32,
     /// Objets du sac qu'un marchand reprendrait et dont le bot n'a pas l'usage (butin, équipement moins bon).
     pub junk_items: u32,
+    /// Effets durables qu'il porte (renforcements…).
+    pub effects: Vec<ActiveEffect>,
 }
 
 impl Default for SelfView {
@@ -194,6 +196,7 @@ impl Default for SelfView {
             money: 0,
             skill_points: 0,
             junk_items: 0,
+            effects: Vec::new(),
         }
     }
 }
@@ -257,6 +260,19 @@ impl Default for MonsterView {
     }
 }
 
+/// Un effet durable porté (renforcement, affaiblissement) : la compétence qui l'a posé et sa famille (deux effets
+/// de la même famille ne se cumulent pas ; 0 : aucune).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ActiveEffect {
+    pub tid: u32,
+    pub family: i32,
+}
+
+/// L'effet de la compétence `tid` (famille `family`) est déjà porté, ou un effet de sa famille.
+pub fn has_effect(effects: &[ActiveEffect], tid: u32, family: i32) -> bool {
+    effects.iter().any(|e| e.tid == tid || family != 0 && e.family == family)
+}
+
 /// Un joueur (vrai ou bot) vu par le bot.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlayerView {
@@ -267,6 +283,20 @@ pub struct PlayerView {
     pub dead: bool,
     pub attacking: Option<EntityId>,
     pub is_bot: bool,
+    /// PV (0 au plus : inconnus, comptés pleins).
+    pub hp: i32,
+    pub hp_max: i32,
+    pub effects: Vec<ActiveEffect>,
+}
+
+impl PlayerView {
+    pub fn hp_ratio(&self) -> f64 {
+        if self.hp_max <= 0 {
+            1.0
+        } else {
+            (self.hp.max(0) as f64 / self.hp_max as f64).min(1.0)
+        }
+    }
 }
 
 /// Un objet au sol.
@@ -291,6 +321,17 @@ pub struct SkillView {
     /// Soigne (à l'application).
     pub heals: bool,
     pub on_self: bool,
+    /// Peut viser un autre joueur (soin ou renforcement d'un ami).
+    pub on_friend: bool,
+    /// Compétence de groupe : touche aussi les membres du groupe à `area` unités du lanceur.
+    pub party: bool,
+    /// Renforcement : amie, laisse un effet durable (`duration_ms`).
+    pub buff: bool,
+    /// Rayon de la zone, en unités (compétence de groupe).
+    pub area: f64,
+    pub duration_ms: u64,
+    /// Famille de l'effet (0 : aucune).
+    pub family: i32,
     pub needs_target: bool,
     pub ready: bool,
     /// Portée en unités ; 0 : portée d'attaque du personnage.

@@ -1,5 +1,25 @@
 # Journal des versions
 
+## Non publié — 2026-12-11 (soins et renforcements)
+
+- **Soutien** (`ArchBot.HealAllies`, `ArchBot.Buffs`) : un bot soigne le plus blessé, lui-même ou un allié (membre de
+  son groupe, maître d'un compagnon), avec ses soins « sur un ami » ou de groupe, et entretient ses renforcements et
+  ceux de ses alliés, relancés seulement quand leur effet (ou un effet de leur famille) prend fin. Il s'arrête avant
+  d'incanter et ne bouge plus tant que l'incantation dure ; un allié hors de portée est rejoint.
+- Moteur : `src/combat/support.rs` ; `SkillView` (ami, groupe, renforcement, zone, durée, famille), effets portés et PV
+  des joueurs vus. Adaptateur : description des compétences (un sort à durée sans effet réel, comme Invincible State,
+  n'est pas un renforcement), effets portés, trace `[archbot] X lance Y sur Z` avec `ARCHCORE_TRACE=1`.
+- Soins d'allié et renforcements comptés dans `/bot stats` et le statut d'un bot.
+- Vérifié : ArchBot 60 tests (3 scénarios de plus), ArchCore patché 421 tests, `sim bots` 16/16 ; 10 bots sur le
+  serveur de test : Speed Attack lancé une fois et pas relancé tant qu'il dure. Soin d'un allié vérifié en simulation
+  seulement. Patch d'ArchCore inchangé.
+
+EN — Support: a bot heals the most wounded, itself or an ally (party member, companion's master), with its friend or
+party heals, and keeps its buffs and its allies' up, recasting only when the effect (or one of its family) ends. It
+stops before casting and stays still while casting; an out-of-range ally is approached. Timed skills with no real
+effect (Invincible State) are not treated as buffs. New keys `ArchBot.HealAllies` and `ArchBot.Buffs`. 60 engine
+tests, 421 patched ArchCore tests, `sim bots` 16/16; ally healing verified in simulation only.
+
 ## Non publié — 2026-12-11 (marchands)
 
 - **Marchands** (`ArchBot.Shopping`, `ArchBot.PotionStock`) : un bot autonome qui n'a plus que le quart de ses potions

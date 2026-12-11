@@ -68,10 +68,11 @@ Priorités d'un tour, de la plus haute à la plus basse :
 | mort | `Dead` → après `ResurrectDelaySeconds`, `Resurrecting` → `Action::Resurrect` (relancée toutes les 5 s) |
 | fuite | PV < `FleeHpPercent`, attaqué, et sans potion / en surnombre / face à plus fort : `Fleeing` vers le refuge (ancrage à moins de 8000) ou à l'opposé des menaces par bonds de 3500 ; 3 s sans agresseur → `Recovering` |
 | potions | en combat (ou mana) sous les seuils, 2,5 s entre deux |
-| combat | riposte à qui frappe (le plus proche, puis le plus faible) ; sinon selon le mode : autonome → cible éligible (fenêtre de niveau, pas déjà engagée par un autre joueur hors groupe, la plus proche avec un coût par écart de niveau) ; compagnon → défensif (qui attaque le maître, puis sa cible), offensif (+ monstres à 1500 du maître), passif (rien, sauf ordre `attack`). En combat : soin de soi, compétence offensive réelle (prête, payable, à portée), placement au bout de la portée pour les classes à distance, `Attack` |
+| combat | riposte à qui frappe (le plus proche, puis le plus faible) ; sinon selon le mode : autonome → cible éligible (fenêtre de niveau, pas déjà engagée par un autre joueur hors groupe, la plus proche avec un coût par écart de niveau) ; compagnon → défensif (qui attaque le maître, puis sa cible), offensif (+ monstres à 1500 du maître), passif (rien, sauf ordre `attack`). En combat : soin (soi ou un allié à portée, le plus blessé d'abord), sinon compétence offensive réelle (prête, payable, à portée), sinon renforcement s'il reste la moitié des PM ; placement au bout de la portée pour les classes à distance, `Attack` |
 | cible morte | victoire comptée, terrain de chasse recentré ici |
 | butin | avant d'engager un nouveau monstre : objets dont le bot a le droit (propriété 30 s), à `PickupRadius`, sinon marche jusqu'à eux ; 15 s au plus, puis pause de 20 s |
 | progression | hors combat : `EquipUpgrades` toutes les 30 s, `LearnSkills` toutes les 60 s s'il a des points |
+| soutien | au calme : soin du plus blessé (le bot sous le seuil de sa classe, un allié sous 60 % de PV : membre du groupe ou maître), puis renforcement manquant (sur soi, sur un allié à 1500 unités au plus, ou de groupe s'il manque à un membre dans la zone), en gardant 30 % des PM ; arrêt puis incantation (un déplacement l'interromprait), rien d'autre tant qu'elle dure ; un allié hors de portée est rejoint (3000 unités au plus pour un soin) ; même compétence sur la même cible pas avant 2 s (soin) ou 8 s (renforcement) plus l'incantation |
 | marchand | autonome, au calme : potions de vie au quart de `PotionStock` ou moins (et de quoi en racheter cinq), ou sac presque plein (2 places au plus) d'au moins 3 objets sans usage → course chez le marchand proposé par l'hôte : plus de nouvelle proie (riposte seulement), trajet par étapes comme un voyage ; à 450 unités, `Action::Shop` (vente puis achat par l'hôte), retour au terrain de chasse ; 10 min au plus, 5 min entre deux courses, abandon après trois étapes manquées |
 | repos | PV < `RestHpPercent` sans agresseur : immobile jusqu'à `RestUntilPercent` (régénération du serveur) |
 | mode | compagnon : suivi en formation (arc derrière le maître), `Stay` ; autonome : exploration |
@@ -99,6 +100,14 @@ trois explorations de suite sans proie de sa fenêtre (village sûr, bot qui a m
 le premier terrain au-delà de son rayon d'exploration, par étapes de 8000 unités au plus (chacune planifiée par
 l'A\*) ; à l'arrivée, le terrain devient son centre de chasse. Trois étapes sans chemin ou bloquées : le terrain est
 écarté dix minutes et le bot chasse là où il est. Chaque départ est écrit au journal et compté dans `/bot stats`.
+
+**Soutien** (`ArchBot.HealAllies`, `ArchBot.Buffs`, `src/combat/support.rs`). L'adaptateur décrit chaque compétence
+apprise : soin (`point.hp`, `percent.hp`), « sur un ami » (dizaines du champ `target`), de groupe (zone 303, rayon
+`area_r`), renforcement (amie, à durée, avec un effet réel : modificateurs, états ou purge répétée ; un sort à durée
+sans aucune colonne d'effet, comme Invincible State, est écarté), famille de l'effet (`skill_classify_id`). Il donne
+aussi les effets durables portés par le bot et par chaque joueur vu, avec leurs PV : un renforcement n'est relancé
+que si son effet (ou un effet de sa famille) manque. Les règles restent celles du serveur : portée d'un ami (refus
+au-delà), membres du groupe dans la zone, coût, relance.
 
 **Marchands** (`ArchBot.Shopping`, `archcore/merchant.rs`). L'adaptateur recense au premier tour les PNJ dont la
 boutique vend une potion de vie (au prix en or seul) et un point praticable où les aborder ; il propose à chaque bot

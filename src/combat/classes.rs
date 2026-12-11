@@ -4,7 +4,7 @@
 //! aux portées, coûts et relances propres (SKILL_SPEC / SKILL_CONST, lues par le serveur). Le moteur ne
 //! connaît que les compétences **réellement apprises** par le bot ([`SkillView`]), avec leurs valeurs réelles ;
 //! il n'en invente aucune. La seule différence de classe est la distance d'engagement : un archer ou un
-//! lanceur se tient au bout de sa portée au lieu d'aller au contact.
+//! lanceur se tient au bout de sa portée au lieu d'aller au contact. Soins et renforcements : `support.rs`.
 
 use crate::world::{ClassKind, SelfView, SkillView};
 
@@ -57,13 +57,6 @@ pub fn pick_offensive_skill<'a>(me: &SelfView, skills: &'a [SkillView], distance
         .max_by_key(|s| (s.level, s.cost_mp))
 }
 
-/// Compétence de soin sur soi, si les PV sont sous le seuil du profil.
-pub fn pick_heal_skill<'a>(me: &SelfView, skills: &'a [SkillView]) -> Option<&'a SkillView> {
-    if me.hp_ratio() >= profile(me.class).heal_below {
-        return None;
-    }
-    skills.iter().filter(|s| s.heals && !s.offensive && affordable(me, s, 0.0)).max_by_key(|s| s.level)
-}
 
 #[cfg(test)]
 mod tests {
@@ -91,10 +84,5 @@ mod tests {
         // Lanceur : réserve de 10 % de PM.
         let caster = SelfView { class: ClassKind::Caster, mp: 12, mp_max: 100, ..me.clone() };
         assert_eq!(pick_offensive_skill(&caster, &skills, 120.0), None, "12 - 10 < 10");
-        // Soin.
-        let heal = SkillView { heals: true, offensive: false, on_self: true, ..skill(9, 1, 10, 0.0) };
-        let hurt = SelfView { hp: 30, hp_max: 100, ..me.clone() };
-        assert_eq!(pick_heal_skill(&hurt, std::slice::from_ref(&heal)).map(|s| s.id), Some(9));
-        assert_eq!(pick_heal_skill(&me, &[heal]), None, "PV pleins");
     }
 }

@@ -372,3 +372,69 @@ fn marchand_pas_de_course_inutile() {
     sim.run(&mut brain, &off, 120.0, 0.5);
     assert_eq!(brain.stats.shop_visits, 0);
 }
+
+/// Compétences de soutien d'un lanceur de sorts : soin et renforcement « sur un ami », renforcement sur soi.
+fn soutien() -> Vec<SkillView> {
+    vec![
+        SkillView { id: 1, tid: 501, name: "Soin".into(), level: 3, heals: true, on_friend: true, range: 600.0, cost_mp: 10, cast_ms: 1000, ..Default::default() },
+        SkillView { id: 2, tid: 502, name: "Bénédiction".into(), level: 2, buff: true, on_friend: true, range: 600.0, cost_mp: 10, cast_ms: 1000, duration_ms: 30_000, ..Default::default() },
+        SkillView { id: 3, tid: 503, name: "Armure".into(), level: 1, buff: true, on_self: true, cost_mp: 10, cast_ms: 1000, duration_ms: 20_000, ..Default::default() },
+    ]
+}
+
+fn lanceur() -> SelfView {
+    SelfView { class: ClassKind::Caster, mp: 500, mp_max: 500, attack_range: 600.0, ..warrior(1, Pos::new(0.0, 0.0, 0.0)) }
+}
+
+/// Soutien du maître : un compagnon lanceur de sorts rejoint son maître blessé, le soigne, lui donne son
+/// renforcement et entretient le sien, sans relancer un effet encore actif ni interrompre ses incantations.
+#[test]
+fn compagnon_soigne_et_renforce_son_maitre() {
+    let mut sim = Sim::new(lanceur());
+    sim.skills = soutien();
+    sim.master = Some(PlayerView { id: 42, name: "Maitre".into(), pos: Pos::new(2000.0, 0.0, 0.0), level: 10, hp: 30, hp_max: 100, ..Default::default() });
+    let mut brain = Brain::new(30);
+    brain.hire(42, "Maitre", 300.0, (0, 1), sim.now());
+    sim.run(&mut brain, &cfg(), 40.0, 0.5);
+    let m = sim.master.as_ref().unwrap();
+    assert!(m.hp >= 60, "maître soigné : {} PV ; trace : {:?}", m.hp, sim.trace);
+    assert!(sim.master_heals >= 1 && brain.stats.ally_heals >= 1);
+    assert!((1..=2).contains(&sim.master_buffs), "renforcement du maître, pas relancé tant qu'il dure : {}", sim.master_buffs);
+    assert!(sim.effects.iter().any(|e| e.0 == 503 && e.1 == 1 && e.2 > sim.t), "son propre renforcement entretenu");
+    assert_eq!(sim.interrupted, 0, "aucune incantation interrompue par un déplacement");
+    assert!(brain.status_line().contains("soin(s) d'allié"));
+}
+
+/// Renforcement sur soi d'un bot autonome : relancé à chaque fin d'effet pendant qu'il explore, pas avant ; rien
+/// avec `ArchBot.Buffs = 0`.
+#[test]
+fn renforcement_relance_a_expiration() {
+    let mut sim = Sim::new(lanceur());
+    sim.skills = vec![soutien().remove(2)];
+    let mut brain = Brain::new(31);
+    sim.run(&mut brain, &cfg(), 70.0, 0.5);
+    // Effet de 20 s, incantation de 1 s : 4 lancements en 70 s (à 0, ~21, ~42, ~63 s).
+    assert!((3..=4).contains(&brain.stats.buffs), "lancements : {} ; trace : {:?}", brain.stats.buffs, sim.trace);
+    assert_eq!(sim.interrupted, 0);
+    assert!(sim.states.contains(&BotState::Exploring), "il explore entre deux lancements");
+
+    let mut sim = Sim::new(lanceur());
+    sim.skills = vec![soutien().remove(2)];
+    let mut brain = Brain::new(31);
+    sim.run(&mut brain, &BotConfig { buffs: false, ..cfg() }, 30.0, 0.5);
+    assert_eq!(brain.stats.buffs, 0);
+}
+
+/// `ArchBot.HealAllies = 0` : le maître blessé n'est ni soigné ni renforcé ; le bot garde son propre renforcement.
+#[test]
+fn soutien_des_allies_desactive() {
+    let mut sim = Sim::new(lanceur());
+    sim.skills = soutien();
+    sim.master = Some(PlayerView { id: 42, name: "Maitre".into(), pos: Pos::new(200.0, 0.0, 0.0), level: 10, hp: 30, hp_max: 100, ..Default::default() });
+    let mut brain = Brain::new(32);
+    brain.hire(42, "Maitre", 300.0, (0, 1), sim.now());
+    sim.run(&mut brain, &BotConfig { heal_allies: false, ..cfg() }, 20.0, 0.5);
+    assert_eq!((sim.master_heals, sim.master_buffs), (0, 0));
+    assert_eq!(sim.master.as_ref().unwrap().hp, 30);
+    assert!(brain.stats.buffs >= 1, "renforcement sur soi gardé");
+}

@@ -13,7 +13,12 @@
 - **Titres et Gacha** : un bot ne choisit, n'équipe ni ne poursuit aucun titre (les compteurs d'ArchCore
   avancent seuls, sans objectif accepté rien n'est enregistré) et ne tire jamais au Gacha ; les tickets ou
   objets de Gacha ramassés restent dans son sac. Seules les potions (`potion` du catalogue) sont bues.
-- **Soins des alliés** : seul le soin de soi est utilisé ; les compétences « sur un ami » ne le sont pas.
+- **Soins et renforcements** : un bot soigne les membres de son groupe et le maître d'un compagnon, et entretient
+  ses renforcements et les leurs, mais sans rôle (tank, soigneur) ni rotation : le soin du plus blessé d'abord, puis
+  l'attaque, puis les renforcements. Les bots autonomes ne forment pas de groupe entre eux. Purges (Disentangle…),
+  résurrection d'autrui et zones au sol amies ne sont pas utilisées. Le soin d'un allié n'est vérifié qu'en monde
+  simulé : sur le serveur de test, aucun bot n'était groupé (le premier soin de groupe des données, Distribute, est
+  une compétence du Scion de niveau 8).
 - **Compétences de zone, invocations, états spéciaux** : lancées comme des compétences offensives
   ordinaires, sans tactique propre.
 - **Terrains de chasse** : tirés des seuls points d'apparition (cases de 3000 unités, blocs de 3 × 3) ; le voyage se
@@ -38,7 +43,7 @@
 
 - Réparation, achat d'équipement et de munitions chez les marchands ; marchands pour les compagnons.
 - Portails et téléportation vers les terrains de chasse lointains.
-- Soins et renforcements des membres du groupe, rôles tank / dégâts / soutien actifs.
+- Rôles tank / dégâts / soutien actifs, groupes de bots autonomes, purges et résurrection des alliés.
 - Quêtes simples (chasse) et dialogues avec les PNJ.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
 - Rotation jour/nuit de la population, horaires.

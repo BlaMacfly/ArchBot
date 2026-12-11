@@ -53,6 +53,10 @@ pub struct BotConfig {
     /// `ArchBot.PotionStock` : potions de vie visées après un passage chez le marchand (la moitié en mana pour un
     /// lanceur de sorts) ; le bot y retourne quand il en a le quart ou moins.
     pub potion_stock: u32,
+    /// `ArchBot.HealAllies` : un bot soigne et renforce les membres de son groupe et le maître d'un compagnon.
+    pub heal_allies: bool,
+    /// `ArchBot.Buffs` : un bot entretient ses renforcements (et ceux de ses alliés avec `HealAllies`).
+    pub buffs: bool,
     /// `ArchBot.TargetLevelBelow`, `ArchBot.TargetLevelAbove` : fenêtre de niveau des cibles.
     pub target_level_below: i32,
     pub target_level_above: i32,
@@ -110,6 +114,8 @@ impl Default for BotConfig {
             max_travel_units: 50_000.0,
             shopping: true,
             potion_stock: 20,
+            heal_allies: true,
+            buffs: true,
             target_level_below: 6,
             target_level_above: 2,
             flee_hp_pct: 20.0,
@@ -157,6 +163,8 @@ pub const KEYS: &[&str] = &[
     "ArchBot.MaxTravelUnits",
     "ArchBot.Shopping",
     "ArchBot.PotionStock",
+    "ArchBot.HealAllies",
+    "ArchBot.Buffs",
     "ArchBot.TargetLevelBelow",
     "ArchBot.TargetLevelAbove",
     "ArchBot.FleeHpPercent",
@@ -292,6 +300,8 @@ impl BotConfig {
             max_travel_units: r.bounded("ArchBot.MaxTravelUnits", d.max_travel_units, 0.0, 1_000_000.0),
             shopping: r.flag("ArchBot.Shopping", d.shopping),
             potion_stock: r.bounded("ArchBot.PotionStock", d.potion_stock, 0, 200),
+            heal_allies: r.flag("ArchBot.HealAllies", d.heal_allies),
+            buffs: r.flag("ArchBot.Buffs", d.buffs),
             target_level_below: r.bounded("ArchBot.TargetLevelBelow", d.target_level_below, 0, 120),
             target_level_above: r.bounded("ArchBot.TargetLevelAbove", d.target_level_above, 0, 120),
             flee_hp_pct: r.bounded("ArchBot.FleeHpPercent", d.flee_hp_pct, 0.0, 100.0),

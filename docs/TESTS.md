@@ -7,10 +7,10 @@ serveur ; un test serveur ne prouve rien sur le rendu dans le client.
 
 ## 1. Tests unitaires du moteur (`cargo test` dans ArchBot)
 
-54 tests : 38 unitaires (géométrie, configuration et validation, états, A* et contournement, traversée des
+60 tests : 41 unitaires (géométrie, configuration et validation, états, A* et contournement, traversée des
 cellules, navigation et blocage, ciblage, survie, classes, formation, commandes, population, métriques,
 cerveau : riposte → butin → exploration, mort et résurrection, fuite et repos, compagnon, classe à distance,
-cible inaccessible, exploration qui s'éloigne puis campe, progression d'expérience en 64 bits, choix des bots à faire sortir quand la population visée baisse, bot déplacé loin de son point d'ancrage) et 16 scénarios dans un monde simulé
+cible inaccessible, exploration qui s'éloigne puis campe, progression d'expérience en 64 bits, choix des bots à faire sortir quand la population visée baisse, bot déplacé loin de son point d'ancrage, soin du plus blessé, soin de groupe dans la zone, renforcements entretenus) et 19 scénarios dans un monde simulé
 (`tests/scenarios.rs`) :
 
 | Test de la mission | Scénario | Résultat |
@@ -21,6 +21,7 @@ cible inaccessible, exploration qui s'éloigne puis campe, progression d'expéri
 | 5 — Compagnon | `compagnon_suit_et_repond_aux_commandes` (suivi, stay, come, défense du maître) | PASS |
 | mort / fuite / potions | `mort_resurrection_et_reprise`, `fuite_devant_le_surnombre`, `potions_en_combat` | PASS |
 | Terrains de chasse | `voyage_vers_un_terrain_de_son_niveau` (bot de niveau 20, village de monstres de niveau 3 : un départ, arrivée à 24 000 unités, 6 victoires sur place, aucun mur traversé), `terrain_inaccessible_abandonne` (terrain enclos : abandonné après trois étapes manquées, bot hors de l'enceinte), `terrains_de_chasse_desactives` | PASS |
+| Soutien | `compagnon_soigne_et_renforce_son_maitre` (maître à 30 % de PV à 2000 unités : rejoint, soigné, renforcé sans relance tant que l'effet dure, renforcement propre entretenu, aucune incantation interrompue), `renforcement_relance_a_expiration` (effet de 20 s relancé à chaque fin pendant l'exploration ; rien avec `Buffs = 0`), `soutien_des_allies_desactive` | PASS |
 | Marchands | `marchand_rachete_les_potions_et_retourne_chasser` (chasse, potions presque épuisées : course à 12 000 unités, potions rachetées, retour sur son terrain et chasse reprise), `marchand_sac_plein_vendu`, `marchand_pas_de_course_inutile` (pas d'argent pour cinq potions, ou option désactivée) | PASS |
 | 7 — Charge (moteur seul) | `cout_de_cent_cerveaux` : 100 cerveaux × 1000 tours, **1,06 µs par pensée** (débogage, monde simulé compris) | PASS |
 
@@ -163,15 +164,18 @@ vérifiés sur ce que le serveur envoie à un client simulé, qui lit les mêmes
 
 ## 5. Tests d'ArchCore
 
-Le 11 décembre 2026, ArchCore `aa56905` patché : 420 tests du serveur (dont 2 de l'adaptateur : expérience en 64 bits,
-terrains de chasse par niveau) et les 54 d'ArchBot passent ; `archcore sim bots gmtest gmtest GmTest 3` sur le serveur de test (bases `archcore_test_*`, population
+Le 11 décembre 2026, ArchCore `aa56905` patché : 421 tests du serveur (dont 3 de l'adaptateur : expérience en 64 bits,
+terrains de chasse par niveau, renforcement réel ou sort vide) et les 60 d'ArchBot passent ; `archcore sim bots gmtest gmtest GmTest 3` sur le serveur de test (bases `archcore_test_*`, population
 initiale 0) : **16 PASS, 0 FAIL** ; `sim lang` et `sim quest` OK avec le même exécutable, journal du serveur sans erreur. Terrains de chasse : 14 524 terrains tirés des points d'apparition ; avec 10 bots
 autonomes pendant 5 min, quatre départs (niveaux 2 à 4, 12 000 à 15 000 unités, l'un vers les Vers verts au nord
 d'Anchorville), trois bots relevés en base à moins de 1500 unités de leur terrain, le quatrième en route ; 0 erreur. Marchands :
 29 marchands de potions recensés ; avec 10 bots (`PotionStock = 100`, 20 000 pièces chacun) pendant 6 min, 7
 passages chez 3 marchands (Darryl, Giridium, Zion), de 4 à 117 objets vendus, 68 à 100 potions de vie achetées
 (et 33 à 46 de mana pour les lanceurs de sorts) par les paquets du client, puis départs vers les terrains de chasse ;
-0 erreur ; `sim bots` 16 PASS sur 16.
+0 erreur ; `sim bots` 16 PASS sur 16. Soutien (`ARCHCORE_TRACE=1`, 10 bots, 4 min) : Speed Attack (+18 % de vitesse
+d'attaque, 264 s) lancé une fois par les deux bots qui l'avaient appris, pas relancé tant qu'il dure ; un premier essai
+avait montré Invincible State (sort de 20 s sans effet, appris par tous) relancé toutes les 20 s : ces sorts vides sont
+depuis écartés. Aucun bot groupé : le soin d'un allié n'a pas été vu en réel. 0 erreur ; `sim bots` 16 PASS sur 16.
 
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de

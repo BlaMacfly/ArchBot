@@ -31,7 +31,7 @@ points d'accroche, des découpages de fonctions existantes et des exports `pub(c
 Chaque modification est locale et commentée « ArchBot » dans le patch ; en cas de conflit, rejouer la même
 idée au même endroit (les fonctions s'appellent toujours `game_enter`, `on_action`, `request_cast`,
 `on_chatting`, `run` de `server.rs`). Le test `cargo test` d'ArchCore doit continuer à passer : avec le patch (aa56905),
-les 420 tests du serveur passent (dont 2 de l'adaptateur), plus les 54 d'ArchBot compilés dans l'espace de travail.
+les 421 tests du serveur passent (dont 3 de l'adaptateur), plus les 60 d'ArchBot compilés dans l'espace de travail.
 
 ## Ce que le patch ne fait pas
 

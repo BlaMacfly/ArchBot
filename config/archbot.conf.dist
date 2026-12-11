@@ -171,6 +171,21 @@ ArchBot.Shopping = 1
 
 ArchBot.PotionStock = 20
 
+#    ArchBot.HealAllies
+#        1 : un bot soigne les membres de son groupe (et le maître d'un
+#        compagnon) avec ses compétences de soin « sur un ami » ou de groupe,
+#        et leur donne ses renforcements si ArchBot.Buffs vaut 1.
+#        Défaut : 1
+
+ArchBot.HealAllies = 1
+
+#    ArchBot.Buffs
+#        1 : un bot entretient ses renforcements (compétences amies à effet
+#        durable) : relancés quand ils prennent fin, hors combat de préférence.
+#        Défaut : 1
+
+ArchBot.Buffs = 1
+
 #    ArchBot.TargetLevelBelow, ArchBot.TargetLevelAbove
 #        Fenêtre de niveau des monstres qu'un bot autonome choisit : de son
 #        niveau - Below à son niveau + Above. Il riposte toujours à qui le frappe.

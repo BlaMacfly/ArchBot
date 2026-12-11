@@ -56,7 +56,7 @@ ArchCore world state ──► Perception ──► archbot engine (Brain::think
   deterministic for a given seed.
 
 Priorities of a tick: death/resurrection → flee → potions → combat (always fight back; otherwise pick a
-target by mode) → loot → progression (equipment, skills) → rest → follow (companion) or explore
+target by mode) → loot → progression (equipment, skills) → heals and buffs → rest → follow (companion) or explore
 (autonomous). Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Architecture of the repository
@@ -90,7 +90,9 @@ tests/          engine scenarios in a simulated world (movement, obstacles, comb
 | ArchCore `6b1bf96` (Webzen quests, titles, masteries, 64-bit XP curve 1-121, Gacha) | ✅ live test server, 9 November 2026: 17 min, 12 to 20 autonomous bots + 1 companion, 16/16 end-to-end checks, 8/8 companion checks (12 min), 360 kills, 1 104 pickups, 2 deaths and resurrections, 5 000 000 000 XP counted (64 bits), 0 module error, process at 0.08 % CPU on average |
 | Quests, titles, Gacha | ⚪ ignored by bots (nothing breaks; bots take no quest, equip no title, never roll the Gacha) |
 | Rendering in the real ArchLord client | ⚪ not verified yet (only what the server sends to a simulated client) |
-| Shopping at NPCs, quests, PvP, mounts, guilds, healing allies | ❌ not implemented (see docs/LIMITATIONS.md) |
+| Hunting grounds by level, trips to merchants (potions bought, useless loot sold) | ✅ engine tests + live test server, 11 December 2026 |
+| Heals and buffs for the bot and its allies (party members, companion's master) | ✅ engine tests; own buffs seen on the live test server; ally heals verified in simulation only |
+| Repairs, quests, PvP, mounts, guilds, portals | ❌ not implemented (see docs/LIMITATIONS.md) |
 
 ### Requirements
 
@@ -203,7 +205,7 @@ d'ArchLord telles qu'ArchCore les implémente ([docs/CORRESPONDANCE-PLAYERBOTS.m
   graine égale.
 
 Priorités d'un tour : mort/résurrection → fuite → potions → combat (toujours riposter ; sinon une cible selon
-le mode) → butin → progression (équipement, compétences) → repos → suivi (compagnon) ou exploration
+le mode) → butin → progression (équipement, compétences) → soins et renforcements → repos → suivi (compagnon) ou exploration
 (autonome). Détail : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Arborescence
@@ -238,7 +240,9 @@ tests/          scénarios du moteur dans un monde simulé (déplacement, obstac
 | ArchCore `6b1bf96` (quêtes, titres, maîtrises de Webzen, courbe d'expérience 1-121 en 64 bits, Gacha) | ✅ serveur de test, 9 novembre 2026 : 17 min, 12 à 20 bots autonomes + 1 compagnon, 16/16 vérifications de bout en bout, 8/8 pour le compagnon (12 min), 360 victoires, 1 104 ramassages, 2 morts et résurrections, 5 000 000 000 points d'expérience comptés (64 bits), 0 erreur du module, processus à 0,08 % de CPU en moyenne |
 | Quêtes, titres, Gacha | ⚪ ignorés par les bots (rien ne casse ; aucun bot ne prend de quête, n'équipe de titre ni ne tire au Gacha) |
 | Rendu dans le vrai client ArchLord | ⚪ pas encore vérifié (seulement ce que le serveur envoie à un client simulé) |
-| Achats chez les PNJ, quêtes, PvP, montures, guildes, soins des alliés | ❌ non implémentés (docs/LIMITATIONS.md) |
+| Terrains de chasse par niveau, courses chez le marchand (potions achetées, butin sans usage vendu) | ✅ tests du moteur + serveur de test, 11 décembre 2026 |
+| Soins et renforcements du bot et de ses alliés (membres du groupe, maître d'un compagnon) | ✅ tests du moteur ; renforcements propres vus sur le serveur de test ; soin d'un allié vérifié en simulation seulement |
+| Réparation, quêtes, PvP, montures, guildes, portails | ❌ non implémentés (docs/LIMITATIONS.md) |
 
 ### Prérequis
 
@@ -294,7 +298,7 @@ Détail et réponses des bots : [docs/COMMANDES.md](docs/COMMANDES.md).
 ### Tests
 
 ```bash
-cargo test                                            # moteur : 38 tests unitaires + 16 scénarios en monde simulé
+cargo test                                            # moteur : 41 tests unitaires + 19 scénarios en monde simulé
 # avec ArchCore patché et un serveur de test (ARCHCORE_CONF_DIR) :
 archcore sim bots gmtest gmtest GmTest 3              # 16 vérifications de bout en bout, vrai protocole
 archcore sim bots gmtest gmtest GmTest load 1,10,25,50,100   # test de charge, 60 s de mesure par palier

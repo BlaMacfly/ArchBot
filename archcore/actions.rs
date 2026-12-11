@@ -49,7 +49,17 @@ pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Actio
                 pl.skills.cast = None;
             }
         }
-        Action::Cast { skill, target } => skills::start_cast(ctx, st, sid, skill, target, false, None),
+        Action::Cast { skill, target } => {
+            // Soutien (cible : un joueur, le bot lui-même compris) : tracé avec ARCHCORE_TRACE=1.
+            if crate::log::trace_enabled() && st.by_cid.contains_key(&target) {
+                if let Some(pl) = st.players.get(&sid) {
+                    let name = pl.skills.by_id(skill).and_then(|o| ctx.skills.get(o.tid)).map(|t| t.name.as_str()).unwrap_or("?");
+                    let on = st.by_cid.get(&target).and_then(|s| st.players.get(s)).map(|o| o.ch.name.as_str()).unwrap_or("?");
+                    crate::debug!("[archbot] {} lance {name} sur {on}", pl.ch.name);
+                }
+            }
+            skills::start_cast(ctx, st, sid, skill, target, false, None)
+        }
         Action::Potion(kind) => {
             let Some(pl) = st.players.get(&sid) else { return Ok(()) };
             let iid = pl.inventory.items.values().find(|it| {

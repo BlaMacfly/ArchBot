@@ -110,6 +110,16 @@ pub struct Sim {
     /// Marchand proposé au bot ; `shops` : passages réussis (à 600 unités au plus, comme le serveur).
     pub merchant: Option<MerchantView>,
     pub shops: u32,
+    /// Compétences apprises ; prêtes 3 s après un lancement. Effets posés (compétence, cible, fin) ; soins et
+    /// renforcements reçus par le maître.
+    pub skills: Vec<SkillView>,
+    skill_ready_at: HashMap<u32, f64>,
+    pub effects: Vec<(u32, EntityId, f64)>,
+    pub master_heals: u32,
+    pub master_buffs: u32,
+    /// Lancements interrompus par un déplacement (comme sur le serveur).
+    pub interrupted: u32,
+    casting_until: Option<f64>,
 }
 
 impl Sim {
@@ -143,6 +153,13 @@ impl Sim {
             scan_radius: None,
             merchant: None,
             shops: 0,
+            skills: Vec::new(),
+            skill_ready_at: HashMap::new(),
+            effects: Vec::new(),
+            master_heals: 0,
+            master_buffs: 0,
+            interrupted: 0,
+            casting_until: None,
         }
     }
 
@@ -154,6 +171,8 @@ impl Sim {
         let in_combat = self.t - self.last_combat < 10.0;
         let mut me = self.me.clone();
         me.in_combat = in_combat;
+        me.casting = self.casting_until.is_some_and(|c| self.t < c);
+        me.effects = self.effects_of(me.id);
         let mut p = Perception::new(self.now(), me, &self.terrain);
         let master = self.master.as_ref().map(|m| m.id);
         for m in &self.mobs {
@@ -181,10 +200,68 @@ impl Sim {
         for i in &self.items {
             p.items.push(GroundItemView { id: i.id, pos: i.pos, mine: i.owner == self.me.id, gold: false });
         }
-        p.master = self.master.clone();
+        p.master = self.master.clone().map(|mut m| {
+            m.effects = self.effects_of(m.id);
+            m
+        });
+        p.skills = self.skills.iter().map(|s| SkillView { ready: self.skill_ready_at.get(&s.id).is_none_or(|r| self.t >= *r), ..s.clone() }).collect();
         p.hunting_grounds = self.hunting_grounds.clone();
         p.merchant = self.merchant;
         p
+    }
+
+    fn effects_of(&self, id: EntityId) -> Vec<ActiveEffect> {
+        self.effects.iter().filter(|e| e.1 == id && self.t < e.2).map(|e| ActiveEffect { tid: e.0, family: 0 }).collect()
+    }
+
+    /// Un déplacement pendant une incantation l'interrompt.
+    fn interrupt(&mut self) {
+        if self.casting_until.take().is_some_and(|c| self.t < c) {
+            self.interrupted += 1;
+        }
+    }
+
+    /// Lancement d'une compétence amie : PM, portée d'un ami, soin de 40 % ou effet posé (et sur le maître dans la zone
+    /// d'une compétence de groupe).
+    fn cast_support(&mut self, skill: u32, target: EntityId) {
+        let Some(s) = self.skills.iter().find(|s| s.id == skill).cloned() else { return };
+        if self.skill_ready_at.get(&skill).is_some_and(|r| self.t < *r) || self.me.mp < s.cost_mp {
+            return;
+        }
+        let range = if s.range > 0.0 { s.range } else { self.me.attack_range.max(50.0) };
+        let master = self.master.as_ref().map(|m| (m.id, m.pos));
+        let mut targets = Vec::new();
+        if target == self.me.id {
+            targets.push(target);
+            if let Some((id, pos)) = master.filter(|(_, pos)| s.party && pos.dist2d(self.me.pos) <= s.area) {
+                let _ = pos;
+                targets.push(id);
+            }
+        } else if master.is_some_and(|(id, pos)| id == target && s.on_friend && pos.dist2d(self.me.pos) <= range + 50.0) {
+            targets.push(target);
+        } else {
+            return;
+        }
+        self.me.mp -= s.cost_mp;
+        self.skill_ready_at.insert(skill, self.t + 3.0);
+        self.casting_until = Some(self.t + s.cast_ms as f64 / 1000.0);
+        for t in targets {
+            if s.heals {
+                if t == self.me.id {
+                    self.me.hp = (self.me.hp + self.me.hp_max * 2 / 5).min(self.me.hp_max);
+                } else if let Some(m) = self.master.as_mut() {
+                    m.hp = (m.hp + m.hp_max * 2 / 5).min(m.hp_max);
+                    self.master_heals += 1;
+                }
+            }
+            if s.buff {
+                self.effects.retain(|e| !(e.0 == s.tid && e.1 == t));
+                self.effects.push((s.tid, t, self.t + s.duration_ms as f64 / 1000.0));
+                if t != self.me.id {
+                    self.master_buffs += 1;
+                }
+            }
+        }
     }
 
     pub fn apply(&mut self, actions: &[Action]) {
@@ -193,10 +270,14 @@ impl Sim {
             match a {
                 Action::MoveTo(d) => {
                     if !self.me.dead {
+                        self.interrupt();
                         self.me.dest = Some(*d);
                     }
                 }
-                Action::Stop => self.me.dest = None,
+                Action::Stop => {
+                    self.interrupt();
+                    self.me.dest = None;
+                }
                 Action::Attack(id) => {
                     if self.mobs.iter().any(|m| m.id == *id && m.alive) {
                         self.me.attacking = Some(*id);
@@ -236,7 +317,10 @@ impl Sim {
                         self.potions_drunk += 1;
                     }
                 }
-                Action::Cast { .. } => self.casts += 1,
+                Action::Cast { skill, target } => {
+                    self.casts += 1;
+                    self.cast_support(*skill, *target);
+                }
                 Action::Shop { hp_potions, .. } => {
                     if let Some(m) = self.merchant.filter(|m| m.pos.dist2d(self.me.pos) <= 650.0) {
                         // Vente : 10 pièces par objet ; achat : autant de potions que demandé et payable.
