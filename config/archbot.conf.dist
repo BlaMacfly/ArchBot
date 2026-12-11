@@ -171,6 +171,14 @@ ArchBot.Shopping = 1
 
 ArchBot.PotionStock = 20
 
+#    ArchBot.Portals
+#        1 : un bot autonome qui cherche un terrain de chasse peut prendre un
+#        portail (prix du trajet payé) quand le terrain est trop loin à pied
+#        ou impossible à rejoindre à pied (mer, autre continent).
+#        Défaut : 1
+
+ArchBot.Portals = 1
+
 #    ArchBot.Repairs
 #        1 : un bot autonome dont un objet porté n'a plus que
 #        RepairBelowPercent de sa durabilité va chez le réparateur le plus

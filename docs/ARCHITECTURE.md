@@ -73,6 +73,7 @@ Priorités d'un tour, de la plus haute à la plus basse :
 | butin | avant d'engager un nouveau monstre : objets dont le bot a le droit (propriété 30 s), à `PickupRadius`, sinon marche jusqu'à eux ; 15 s au plus, puis pause de 20 s |
 | progression | hors combat : `EquipUpgrades` toutes les 30 s, `LearnSkills` toutes les 60 s s'il a des points |
 | soutien | au calme : soin du plus blessé (le bot sous le seuil de sa classe, un allié sous 60 % de PV : membre du groupe ou maître), puis renforcement manquant (sur soi, sur un allié à 1500 unités au plus, ou de groupe s'il manque à un membre dans la zone), en gardant 30 % des PM ; arrêt puis incantation (un déplacement l'interromprait), rien d'autre tant qu'elle dure ; un allié hors de portée est rejoint (3000 unités au plus pour un soin) ; même compétence sur la même cible pas avant 2 s (soin) ou 8 s (renforcement) plus l'incantation |
+| portail | autonome, au calme : terrain choisi par un itinéraire par portail (voir plus bas) → marche jusqu'au portail de départ ; à 1200 unités, arrêt puis `Action::UsePortal` ; à l'arrivée (4000 unités du point d'arrivée au plus), voyage à pied vers le terrain ; sans arrivée après 6 s, ou portail injoignable trois fois, terrain écarté dix minutes |
 | réparateur | autonome, au calme, avant le marchand : un objet porté sous `RepairBelowPercent` de sa durabilité, de quoi payer la réparation (sans la taxe) et une place dans le sac → course chez le réparateur proposé par l'hôte, comme chez le marchand ; à 450 unités, `Action::Repair` ; 5 min entre deux courses de réparation (délai propre, distinct de celui du marchand) |
 | marchand | autonome, au calme : potions de vie au quart de `PotionStock` ou moins (et de quoi en racheter cinq), ou sac presque plein (2 places au plus) d'au moins 3 objets sans usage → course chez le marchand proposé par l'hôte : plus de nouvelle proie (riposte seulement), trajet par étapes comme un voyage ; à 450 unités, `Action::Shop` (vente puis achat par l'hôte), retour au terrain de chasse ; 10 min au plus, 5 min entre deux courses, abandon après trois étapes manquées |
 | repos | PV < `RestHpPercent` sans agresseur : immobile jusqu'à `RestUntilPercent` (régénération du serveur) |
@@ -109,6 +110,17 @@ sans aucune colonne d'effet, comme Invincible State, est écarté), famille de l
 aussi les effets durables portés par le bot et par chaque joueur vu, avec leurs PV : un renforcement n'est relancé
 que si son effet (ou un effet de sa famille) manque. Les règles restent celles du serveur : portée d'un ami (refus
 au-delà), membres du groupe dans la zone, coût, relance.
+
+**Portails** (`ArchBot.Portals`, `archcore/portals.rs`). L'adaptateur recense au premier tour les trajets du client :
+depuis chaque objet portail d'un point, vers les points de ses groupes visés qui ont une arrivée ; points des
+châteaux, de retour seul et des zones de combat entre joueurs écartés. Avec les terrains de chasse (à chaque niveau et
+chaque minute), il propose à chaque bot autonome jusqu'à trois itinéraires (`Perception::portal_routes`) : un portail
+à 20 000 unités au plus, admettant sa race aux deux bouts, dont l'arrivée est à plus de 10 000 unités du bot, et le
+terrain de son niveau le plus proche de l'arrivée (20 000 au plus), un itinéraire par terrain. Le cerveau en prend
+un, le moins long à pied (portail plus arrivée-terrain, `MaxTravelUnits` au plus) et payable, quand aucun terrain
+n'est joignable à pied ou que la marche serait au moins 1,5 fois plus longue. `Action::UsePortal` rejoue les paquets
+du client (0x31 : demande op 4, puis trajet op 0 avec le nom du point) ; portée, race, combat, prix et taxe restent
+ceux du serveur.
 
 **Réparateurs** (`ArchBot.Repairs`, `archcore/repairs.rs`). L'adaptateur recense au premier tour les PNJ de
 réparation (fonction 17 : forgerons, éleveurs) et propose à chaque bot autonome le plus proche (`Perception::repairer`) ;

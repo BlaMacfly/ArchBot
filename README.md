@@ -91,8 +91,9 @@ tests/          engine scenarios in a simulated world (movement, obstacles, comb
 | Quests, titles, Gacha | ⚪ ignored by bots (nothing breaks; bots take no quest, equip no title, never roll the Gacha) |
 | Rendering in the real ArchLord client | ⚪ not verified yet (only what the server sends to a simulated client) |
 | Hunting grounds by level, trips to merchants (potions bought, useless loot sold) and to repairers (worn gear) | ✅ engine tests + live test server, 11 December 2026 |
+| Portals to far hunting grounds (one trip, fee paid) | ✅ engine tests + live test server, 12 December 2026 |
 | Heals and buffs for the bot and its allies (party members, companion's master) | ✅ engine tests; own buffs seen on the live test server; ally heals verified in simulation only |
-| Quests, PvP, mounts, guilds, portals | ❌ not implemented (see docs/LIMITATIONS.md) |
+| Quests, PvP, mounts, guilds | ❌ not implemented (see docs/LIMITATIONS.md) |
 
 ### Requirements
 
@@ -241,8 +242,9 @@ tests/          scénarios du moteur dans un monde simulé (déplacement, obstac
 | Quêtes, titres, Gacha | ⚪ ignorés par les bots (rien ne casse ; aucun bot ne prend de quête, n'équipe de titre ni ne tire au Gacha) |
 | Rendu dans le vrai client ArchLord | ⚪ pas encore vérifié (seulement ce que le serveur envoie à un client simulé) |
 | Terrains de chasse par niveau, courses chez le marchand (potions achetées, butin sans usage vendu) et chez le réparateur (équipement usé) | ✅ tests du moteur + serveur de test, 11 décembre 2026 |
+| Portails vers les terrains de chasse lointains (un trajet, prix payé) | ✅ tests du moteur + serveur de test, 12 décembre 2026 |
 | Soins et renforcements du bot et de ses alliés (membres du groupe, maître d'un compagnon) | ✅ tests du moteur ; renforcements propres vus sur le serveur de test ; soin d'un allié vérifié en simulation seulement |
-| Quêtes, PvP, montures, guildes, portails | ❌ non implémentés (docs/LIMITATIONS.md) |
+| Quêtes, PvP, montures, guildes | ❌ non implémentés (docs/LIMITATIONS.md) |
 
 ### Prérequis
 

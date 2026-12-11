@@ -100,6 +100,7 @@ pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Actio
             party::on_management(ctx, st, sid, &p);
         }
         Action::Repair => super::repairs::repair_worn(world, st, sid).await?,
+        Action::UsePortal { route } => super::portals::use_portal(world, st, sid, route).await?,
         Action::Shop { hp_potions, mp_potions } => super::merchant::shop(world, st, sid, hp_potions, mp_potions).await?,
         Action::Note(text) => {
             if let Some(p) = st.players.get(&sid) {

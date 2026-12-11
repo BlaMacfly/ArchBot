@@ -1,5 +1,27 @@
 # Journal des versions
 
+## Non publié — 2026-12-12 (portails)
+
+- **Portails** (`ArchBot.Portals`) : un bot autonome qui cherche un terrain de chasse de son niveau peut prendre un
+  portail, quand aucun terrain n'est joignable à pied ou que la marche serait au moins 1,5 fois plus longue : il marche
+  jusqu'au portail de départ, paie le trajet, puis rejoint à pied le terrain le plus proche de l'arrivée. Un trajet
+  refusé ou un portail injoignable écarte le terrain dix minutes.
+- Adaptateur `archcore/portals.rs` : trajets du client recensés (groupes visés, arrivées ; châteaux, zones de combat
+  entre joueurs et points de retour seul écartés), trois itinéraires au plus proposés par bot (race admise aux deux
+  bouts), passage par les paquets du client (0x31 op 4 puis op 0) ; prix, taxe, portée et combat restent ceux du
+  serveur. `merchant::approach_at` généralise l'abord d'un PNJ à tout point.
+- Trajets en portail comptés dans `/bot stats` et le statut d'un bot ; `MaxTravelUnits` borne aussi la marche d'un
+  itinéraire par portail.
+- Vérifié : ArchBot 65 tests (3 scénarios de plus), ArchCore patché 421 tests, `sim bots` 16/16 ; 20 bots sur le
+  serveur de test : 9 trajets payés vers deux terrains lointains, arrivée à moins de 1500 unités du terrain, chasse
+  sur place, aucun refus, 0 erreur. Patch d'ArchCore inchangé.
+
+EN — Portals: an autonomous bot looking for a hunting ground of its level may take a portal when no ground can be
+reached on foot, or when walking would be at least 1.5 times longer: it walks to the departure portal, pays the fee,
+then walks from the arrival to the nearest suitable ground. A refused trip or an unreachable portal sets the ground
+aside for ten minutes. New key `ArchBot.Portals`. 65 engine tests, 421 patched ArchCore tests, `sim bots` 16/16, live run with 20 bots (9 paid
+trips, hunting on arrival, no refusal, no error).
+
 ## Non publié — 2026-12-11 (réparation)
 
 - **Réparation** (`ArchBot.Repairs`, `ArchBot.RepairBelowPercent`) : un bot autonome dont un objet porté n'a plus que

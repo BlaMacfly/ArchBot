@@ -7,7 +7,7 @@
 //! `ArchBot.FarTickDivisor`. Une entrée en jeu au plus par `ArchBot.SpawnIntervalMs`.
 
 use super::persistence::{self, BotRow};
-use super::{actions, grounds, lifecycle, merchant, perception, repairs, Shared};
+use super::{actions, grounds, lifecycle, merchant, perception, portals, repairs, Shared};
 use crate::world::{World, WorldState};
 use crate::{info, warn};
 use archbot::population::SpawnPacer;
@@ -42,10 +42,13 @@ pub struct BotEntry {
     /// Marchand et réparateur proposés au moteur (refaits avec les terrains de chasse).
     pub merchant: Option<archbot::world::MerchantView>,
     pub repairer: Option<archbot::world::Pos>,
+    /// Itinéraires par portail vers un terrain de son niveau (refaits avec les terrains de chasse).
+    pub portal_routes: Vec<archbot::world::PortalRoute>,
     /// Départs vers un terrain de chasse déjà annoncés au journal, passages chez le marchand déjà comptés.
     pub relocations_seen: u32,
     pub shops_seen: u32,
     pub repairs_seen: u32,
+    pub portal_trips_seen: u32,
     /// Soins d'allié et renforcements déjà comptés.
     pub heals_seen: u32,
     pub buffs_seen: u32,
@@ -71,6 +74,8 @@ pub struct Manager {
     merchants: Option<merchant::Merchants>,
     /// Réparateurs, recensés au premier tour.
     repairers: Option<repairs::Repairers>,
+    /// Trajets en portail utilisables par les bots, recensés au premier tour.
+    portals: Option<portals::PortalNet>,
 }
 
 impl Manager {
@@ -90,6 +95,7 @@ impl Manager {
             grounds: None,
             merchants: None,
             repairers: None,
+            portals: None,
         }
     }
 
@@ -132,7 +138,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, relocations_seen: 0, shops_seen: 0, repairs_seen: 0, heals_seen: 0, buffs_seen: 0 });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, portal_routes: Vec::new(), relocations_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -267,6 +273,11 @@ impl Manager {
             info!("[archbot] {} réparateur(s)", r.list.len());
             self.repairers = Some(r);
         }
+        if self.cfg.portals && self.cfg.hunting_grounds && self.portals.is_none() {
+            let n = portals::PortalNet::build(&world.ctx);
+            info!("[archbot] {} trajet(s) en portail utilisables", n.edges.len());
+            self.portals = Some(n);
+        }
         let mut thought = 0usize;
         for (i, sid) in sids.into_iter().enumerate() {
             if (i as u64) % slices != my_slice {
@@ -284,6 +295,10 @@ impl Manager {
                     }
                     e.merchant = self.merchants.as_ref().and_then(|m| m.for_player(&world.ctx, pl, self.cfg.max_travel_units));
                     e.repairer = self.repairers.as_ref().and_then(|r| r.nearest(perception::to_pos(pl.ch.pos()), self.cfg.max_travel_units));
+                    e.portal_routes = match (&self.portals, &self.grounds) {
+                        (Some(n), Some(g)) => n.routes(&world.ctx, g, pl.ch.level, self.cfg.target_level_below, self.cfg.target_level_above, pl.factors.ftype[0] as i64, perception::to_pos(pl.ch.pos())),
+                        _ => Vec::new(),
+                    };
                     e.grounds_for = Some((pl.ch.level, now));
                 }
             }
@@ -293,6 +308,7 @@ impl Manager {
                     p.hunting_grounds = self.bots.get(&sid).map(|e| e.grounds.clone()).unwrap_or_default();
                     p.merchant = self.bots.get(&sid).and_then(|e| e.merchant);
                     p.repairer = self.bots.get(&sid).and_then(|e| e.repairer);
+                    p.portal_routes = self.bots.get(&sid).map(|e| e.portal_routes.clone()).unwrap_or_default();
                 }
                 if !p.real_player_near && self.cfg.far_tick_divisor > 1 && (self.tick / slices) % self.cfg.far_tick_divisor as u64 != 0 {
                     continue;
@@ -326,6 +342,10 @@ impl Manager {
                     self.metrics.repairs += (s.repairs - e.repairs_seen) as u64;
                     e.repairs_seen = s.repairs;
                 }
+                if s.portal_trips > e.portal_trips_seen {
+                    self.metrics.portal_trips += (s.portal_trips - e.portal_trips_seen) as u64;
+                    e.portal_trips_seen = s.portal_trips;
+                }
                 if s.shop_visits > e.shops_seen {
                     self.metrics.shop_visits += (s.shop_visits - e.shops_seen) as u64;
                     e.shops_seen = s.shop_visits;
@@ -335,6 +355,9 @@ impl Manager {
                     e.relocations_seen = s.relocations;
                     if let (Some(t), Some(pl)) = (e.brain.travel(), st.players.get(&sid)) {
                         info!("[archbot] {} (niveau {}) part chasser vers {:.0}, {:.0} ({:.0} unités)", e.name, pl.ch.level, t.x, t.z, t.dist2d(perception::to_pos(pl.ch.pos())));
+                    } else if let (Some(r), Some(pl)) = (e.brain.portal(), st.players.get(&sid)) {
+                        let here = perception::to_pos(pl.ch.pos());
+                        info!("[archbot] {} (niveau {}) part chasser vers {:.0}, {:.0} par un portail ({:.0} unités à pied jusqu'au portail, {:.0} à vol d'oiseau)", e.name, pl.ch.level, r.ground.x, r.ground.z, r.depart.dist2d(here), r.ground.dist2d(here));
                     }
                 }
             }

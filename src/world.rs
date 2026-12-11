@@ -366,6 +366,27 @@ pub struct Perception<'a> {
     pub merchant: Option<MerchantView>,
     /// Réparateur le plus proche (forgeron… : où l'aborder), à distance de voyage.
     pub repairer: Option<Pos>,
+    /// Itinéraires par un portail vers un terrain de chasse de son niveau, du moins long au plus long.
+    pub portal_routes: Vec<PortalRoute>,
+}
+
+/// Itinéraire par un portail : marcher jusqu'au portail de départ (`depart` : où l'aborder), s'y faire téléporter
+/// (arrivée autour de `landing`, pour `fee` pièces sans la taxe), puis marcher jusqu'au terrain de chasse `ground`.
+/// `id` : le trajet pour l'hôte.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PortalRoute {
+    pub id: u32,
+    pub depart: Pos,
+    pub landing: Pos,
+    pub ground: Pos,
+    pub fee: u64,
+}
+
+impl PortalRoute {
+    /// Longueur à pied depuis `from` : jusqu'au portail, puis de l'arrivée au terrain.
+    pub fn walk(&self, from: Pos) -> f64 {
+        from.dist2d(self.depart) + self.landing.dist2d(self.ground)
+    }
 }
 
 /// Un marchand vu par le moteur : où l'aborder, et le prix d'une potion de vie à la mesure du bot (sans la taxe).
@@ -390,6 +411,7 @@ impl<'a> Perception<'a> {
             hunting_grounds: Vec::new(),
             merchant: None,
             repairer: None,
+            portal_routes: Vec::new(),
         }
     }
 
@@ -434,6 +456,8 @@ pub enum Action {
     Shop { hp_potions: u32, mp_potions: u32 },
     /// Chez le réparateur à portée : faire réparer l'équipement porté usé (l'hôte applique prix, taxe et règles).
     Repair,
+    /// Au portail de départ d'un itinéraire : s'y faire téléporter (l'hôte applique portée, prix, race, combat).
+    UsePortal { route: u32 },
     /// Trace pour le journal de l'hôte (mode debug).
     Note(String),
 }
@@ -458,6 +482,7 @@ impl Action {
             Action::PartyLeave => "party_leave",
             Action::Shop { .. } => "shop",
             Action::Repair => "repair",
+            Action::UsePortal { .. } => "portal",
             Action::Note(_) => "note",
         }
     }

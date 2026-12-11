@@ -7,9 +7,10 @@
 - **Marchands** : un bot autonome rachète des potions de vie (et de mana pour un lanceur de sorts) et vend son butin
   sans usage, et fait réparer son équipement porté usé chez un réparateur (forgeron, éleveur), mais n'achète ni
   équipement, ni parchemins, ni flèches. Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
-  pied, sans portail. Les compagnons n'y vont pas. Un objet du sac usé n'est pas réparé (seulement ce qui est porté).
-- **Pas de quêtes, pas de PvP, pas de montures, pas de guildes, pas de téléportation volontaire** pour les
-  bots. Les 3 235 quêtes de Webzen (PNJ et objets du monde, ramassage op 11) sont ignorées : un bot n'en prend
+  pied, sans portail. Les compagnons n'y vont pas. **Un archer à court de flèches** (bot créé sans munitions, ou
+  carquois vidé) engage les monstres sans pouvoir tirer (« plus de munition ») et ne gagne plus rien. Un objet du sac usé n'est pas réparé (seulement ce qui est porté).
+- **Pas de quêtes, pas de PvP, pas de montures, pas de guildes** pour les bots ; pas de parchemin de retour ni de
+  téléportation hors des portails. Les 3 235 quêtes de Webzen (PNJ et objets du monde, ramassage op 11) sont ignorées : un bot n'en prend
   aucune, les objets du monde à quêtes ne sont pas des monstres et n'entrent pas dans sa perception.
 - **Titres et Gacha** : un bot ne choisit, n'équipe ni ne poursuit aucun titre (les compteurs d'ArchCore
   avancent seuls, sans objectif accepté rien n'est enregistré) et ne tire jamais au Gacha ; les tickets ou
@@ -23,8 +24,11 @@
 - **Compétences de zone, invocations, états spéciaux** : lancées comme des compétences offensives
   ordinaires, sans tactique propre.
 - **Terrains de chasse** : tirés des seuls points d'apparition (cases de 3000 unités, blocs de 3 × 3) ; le voyage se
-  fait à pied, par étapes de 8000 unités, sans portail ni téléportation : un terrain derrière une mer, dans un donjon
-  ou derrière un passage que la carte des segments ne connaît pas est essayé puis écarté dix minutes. Le centre de
+  fait à pied, par étapes de 8000 unités, ou par **un seul** portail (pas d'enchaînement de trajets, pas de châteaux,
+  de zones de combat entre joueurs ni de points de retour seul) : un terrain derrière une mer, dans un donjon ou
+  derrière un passage que la carte des segments ne connaît pas, sans portail qui y mène, est essayé puis écarté dix
+  minutes. Le portail est pris au plus proche à vol d'oiseau, sans tenir compte du prix tant qu'il est payable. Les
+  compagnons ne prennent pas de portail (ils suivent leur maître, qui peut en prendre un). Le centre de
   chasse trouvé n'est pas enregistré en base : après un redémarrage, le bot repart de son village et retrouve un
   terrain au bout de trois explorations sans proie. Un bot déplacé à plus de 36 000 unités (MJ, portail) chasse là où
   il est.
@@ -43,7 +47,7 @@
 ## Fonctionnalités futures
 
 - Achat d'équipement et de munitions chez les marchands ; marchands et réparation pour les compagnons.
-- Portails et téléportation vers les terrains de chasse lointains.
+- Enchaînement de plusieurs portails, parchemins de retour.
 - Rôles tank / dégâts / soutien actifs, groupes de bots autonomes, purges et résurrection des alliés.
 - Quêtes simples (chasse) et dialogues avec les PNJ.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).

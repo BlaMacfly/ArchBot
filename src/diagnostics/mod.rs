@@ -27,6 +27,8 @@ pub struct Metrics {
     pub level_ups: u64,
     /// Départs vers un terrain de chasse de son niveau.
     pub relocations: u64,
+    /// Trajets en portail vers un terrain de chasse.
+    pub portal_trips: u64,
     /// Passages chez un marchand.
     pub shop_visits: u64,
     /// Passages chez un réparateur.
@@ -95,8 +97,8 @@ impl Metrics {
         actions.sort();
         lines.push(format!("Actions : {}", if actions.is_empty() { "aucune".to_string() } else { actions.join(", ") }));
         lines.push(format!(
-            "Entrées {}, sorties {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, passages chez le marchand {}, réparations {}, soins d'allié {}, renforcements {}, pensées {}, erreurs {}",
-            self.spawned, self.despawned, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.shop_visits, self.repairs, self.ally_heals, self.buffs, self.thoughts, self.errors
+            "Entrées {}, sorties {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, trajets en portail {}, passages chez le marchand {}, réparations {}, soins d'allié {}, renforcements {}, pensées {}, erreurs {}",
+            self.spawned, self.despawned, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.portal_trips, self.shop_visits, self.repairs, self.ally_heals, self.buffs, self.thoughts, self.errors
         ));
         lines.join("\n")
     }

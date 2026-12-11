@@ -126,6 +126,10 @@ pub struct Sim {
     pub repairs: u32,
     pub wear_per_hit: f64,
     pub full_repair_price: u64,
+    /// Itinéraires par portail proposés ; trajets faits (à 1600 unités du départ, prix payé) ; portails en panne.
+    pub portal_routes: Vec<PortalRoute>,
+    pub portal_trips: u32,
+    pub portals_broken: bool,
 }
 
 impl Sim {
@@ -170,6 +174,9 @@ impl Sim {
             repairs: 0,
             wear_per_hit: 0.0,
             full_repair_price: 1000,
+            portal_routes: Vec::new(),
+            portal_trips: 0,
+            portals_broken: false,
         }
     }
 
@@ -218,6 +225,7 @@ impl Sim {
         p.hunting_grounds = self.hunting_grounds.clone();
         p.merchant = self.merchant;
         p.repairer = self.repairer;
+        p.portal_routes = self.portal_routes.clone();
         p
     }
 
@@ -331,6 +339,16 @@ impl Sim {
                 Action::Cast { skill, target } => {
                     self.casts += 1;
                     self.cast_support(*skill, *target);
+                }
+                Action::UsePortal { route } => {
+                    if let Some(r) = self.portal_routes.iter().find(|r| r.id == *route).copied() {
+                        if !self.portals_broken && r.depart.dist2d(self.me.pos) <= 1600.0 && self.me.money >= r.fee && self.t - self.last_combat >= 10.0 {
+                            self.me.money -= r.fee;
+                            self.me.pos = r.landing;
+                            self.me.dest = None;
+                            self.portal_trips += 1;
+                        }
+                    }
                 }
                 Action::Repair => {
                     if self.repairer.is_some_and(|r| r.dist2d(self.me.pos) <= 650.0) && self.me.money >= self.me.repair_cost {

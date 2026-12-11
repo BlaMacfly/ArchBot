@@ -12,7 +12,7 @@ use crate::commands::{Command, HELP};
 use crate::config::BotConfig;
 use crate::movement::{NavStep, Navigator, ARRIVAL_TOLERANCE};
 use crate::party;
-use crate::world::{Action, ClassKind, EntityId, MonsterView, Perception, Pos, PotionKind, SelfView};
+use crate::world::{Action, ClassKind, EntityId, MonsterView, Perception, PortalRoute, Pos, PotionKind, SelfView};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::time::{Duration, Instant};
@@ -75,6 +75,8 @@ pub struct BrainStats {
     pub stuck: u32,
     /// Départs vers un terrain de chasse de son niveau (voir `ArchBot.HuntingGrounds`).
     pub relocations: u32,
+    /// Trajets en portail réussis.
+    pub portal_trips: u32,
     /// Passages chez un marchand (vente du butin, achat de potions).
     pub shop_visits: u32,
     /// Passages chez un réparateur.
@@ -110,6 +112,12 @@ const TRAVEL_LEG: f64 = 8000.0;
 /// Étapes sans chemin ou bloquées avant d'abandonner un terrain de chasse, et durée de son écart.
 const TRAVEL_FAILS: u32 = 3;
 const REFUSE_GROUND_FOR: Duration = Duration::from_secs(600);
+/// Distance au portail de départ à laquelle le bot s'en sert (le serveur répond à 1600).
+const PORTAL_REACH: f64 = 1200.0;
+/// Un trajet en portail sans arrivée au bout de ce délai a échoué.
+const PORTAL_WAIT: Duration = Duration::from_secs(6);
+/// Un itinéraire par portail est préféré à la marche s'il est au moins aussi court divisé par ce facteur.
+const PORTAL_GAIN: f64 = 1.5;
 /// Distance au marchand pour commercer (le serveur accepte 600 unités plus sa marge).
 const SHOP_REACH: f64 = 450.0;
 /// Course chez le marchand : durée au plus, puis attente avant la suivante.
@@ -163,11 +171,21 @@ pub struct Brain {
     /// Prochaine course permise, chez le marchand et chez le réparateur.
     next_errand: Option<Instant>,
     next_repair: Option<Instant>,
+    /// Itinéraire par portail suivi (marche vers le portail de départ), et trajet demandé dont on attend l'arrivée.
+    portal: Option<PortalRoute>,
+    portal_sent: Option<(Instant, PortalRoute)>,
     /// Soins et renforcements récents (compétence, cible, jusqu'à quand ne pas les relancer).
     support_tries: Vec<(u32, EntityId, Instant)>,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
     progress: Option<(i32, u64)>,
     rng: StdRng,
+}
+
+/// Voyage choisi vers un terrain de chasse : à pied, ou par un portail.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Route {
+    Walk(Pos),
+    Portal(PortalRoute),
 }
 
 /// Motif d'une course : marchand (potions, butin) ou réparateur (équipement usé).
@@ -216,6 +234,8 @@ impl Brain {
             errand_fails: 0,
             next_errand: None,
             next_repair: None,
+            portal: None,
+            portal_sent: None,
             support_tries: Vec::new(),
             progress: None,
             rng: StdRng::seed_from_u64(seed),
@@ -230,6 +250,11 @@ impl Brain {
     /// Terrain de chasse vers lequel le bot voyage, s'il y en a un.
     pub fn travel(&self) -> Option<Pos> {
         self.travel
+    }
+
+    /// Itinéraire par portail suivi (marche vers le portail de départ), s'il y en a un.
+    pub fn portal(&self) -> Option<PortalRoute> {
+        self.portal
     }
 
     /// Marchand ou réparateur vers lequel le bot se rend, s'il y en a un.
@@ -344,7 +369,7 @@ impl Brain {
             Mode::Companion(c) => format!("compagnon de {} ({}, {})", c.master_name, c.stance.name(), match c.order { Order::Follow => "suit".to_string(), Order::Stay(_) => "reste".to_string() }),
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} passage(s) chez le marchand et {} chez le réparateur{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand et {} chez le réparateur{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -353,7 +378,8 @@ impl Brain {
             self.stats.flees,
             self.stats.loots,
             self.stats.relocations,
-            self.travel.map(|t| format!(" (en route vers {:.0}, {:.0})", t.x, t.z)).unwrap_or_default(),
+            self.travel.or(self.portal.map(|r| r.ground)).map(|t| format!(" (en route vers {:.0}, {:.0}{})", t.x, t.z, if self.portal.is_some() { ", par un portail" } else { "" })).unwrap_or_default(),
+            self.stats.portal_trips,
             self.stats.shop_visits,
             self.stats.repairs,
             if self.errand.is_some() { " (en route)" } else { "" },
@@ -420,6 +446,20 @@ impl Brain {
             self.target = None;
             self.flee_point = None;
             self.resurrect_asked = None;
+        }
+
+        // Trajet en portail demandé : arrivé (le voyage continue à pied vers le terrain), ou échoué (terrain écarté).
+        if let Some((at, r)) = self.portal_sent {
+            if p.me.pos.dist2d(r.landing) <= 4000.0 {
+                self.portal_sent = None;
+                self.stats.portal_trips += 1;
+                self.travel = Some(r.ground);
+                self.travel_fails = 0;
+                self.nav.clear();
+            } else if now.saturating_duration_since(at) > PORTAL_WAIT {
+                self.portal_sent = None;
+                self.refused.push((r.ground, now + REFUSE_GROUND_FOR));
+            }
         }
 
         let threat = targeting::assess(&p.me, &p.monsters);
@@ -804,6 +844,21 @@ impl Brain {
                 self.end_errand(now);
             }
         }
+        // Au portail de départ, hors combat (le serveur refuse un joueur en combat) : le trajet.
+        if let Some(r) = self.portal.filter(|r| self.errand.is_none() && p.me.pos.dist2d(r.depart) <= PORTAL_REACH) {
+            if !p.me.in_combat {
+                if p.me.moving() {
+                    out.push(Action::Stop);
+                }
+                out.push(Action::UsePortal { route: r.id });
+                self.portal = None;
+                self.portal_sent = Some((now, r));
+                self.nav.clear();
+                self.idle_until = Some(now + Duration::from_secs(3));
+                self.enter(BotState::Idle, now, "portal");
+            }
+            return;
+        }
         if self.state == BotState::Exploring {
             match self.nav.step(p.terrain, p.me.pos, p.me.dest, now) {
                 NavStep::Move(wp) => out.push(Action::MoveTo(wp)),
@@ -877,6 +932,14 @@ impl Brain {
             }
             return leg;
         }
+        // Marche vers le portail de départ d'un itinéraire (son usage est traité par `explore_tick`).
+        if let Some(r) = self.portal {
+            let leg = self.travel_leg(p, r.depart);
+            if leg.is_none() {
+                self.route_failed(p.now);
+            }
+            return leg;
+        }
         // Voyage vers un terrain de chasse : étape suivante, ou arrivée (le terrain devient le centre de chasse).
         if let Some(t) = self.travel {
             if t.dist2d(p.me.pos) <= cfg.explore_radius.max(1500.0) {
@@ -894,12 +957,22 @@ impl Brain {
             }
         } else if cfg.hunting_grounds && self.dry >= RELOCATE_AFTER {
             // Plus de proie à sa mesure ici (village sûr, bot qui a monté de niveau) : un terrain de son niveau.
-            if let Some(g) = self.choose_ground(p, cfg) {
-                self.travel = Some(g);
-                self.travel_fails = 0;
-                self.dry = 0;
-                self.stats.relocations += 1;
-                return self.travel_leg(p, g);
+            match self.choose_ground(p, cfg) {
+                Some(Route::Walk(g)) => {
+                    self.travel = Some(g);
+                    self.travel_fails = 0;
+                    self.dry = 0;
+                    self.stats.relocations += 1;
+                    return self.travel_leg(p, g);
+                }
+                Some(Route::Portal(r)) => {
+                    self.portal = Some(r);
+                    self.travel_fails = 0;
+                    self.dry = 0;
+                    self.stats.relocations += 1;
+                    return self.travel_leg(p, r.depart);
+                }
+                None => {}
             }
         }
         let center = self.camp.unwrap_or(p.me.home);
@@ -925,19 +998,32 @@ impl Brain {
     }
 
     /// Premier terrain de chasse proposé par l'hôte qui n'est ni ici (au-delà du rayon d'exploration), ni trop loin,
-    /// ni écarté récemment.
-    fn choose_ground(&mut self, p: &Perception, cfg: &BotConfig) -> Option<Pos> {
+    /// ni écarté récemment ; ou un itinéraire par portail vers un terrain de son niveau, si la marche seule est
+    /// impossible ou au moins `PORTAL_GAIN` fois plus longue.
+    fn choose_ground(&mut self, p: &Perception, cfg: &BotConfig) -> Option<Route> {
         let now = p.now;
         self.refused.retain(|(_, until)| now < *until);
         let here = cfg.explore_radius.max(1500.0);
-        p.hunting_grounds
+        let refused = |g: Pos| self.refused.iter().any(|(r, _)| r.dist2d(g) < here);
+        let walk = p.hunting_grounds
             .iter()
             .copied()
             .filter(|g| {
                 let d = g.dist2d(p.me.pos);
                 d > here && d <= cfg.max_travel_units
             })
-            .find(|g| !self.refused.iter().any(|(r, _)| r.dist2d(*g) < here))
+            .find(|g| !refused(*g));
+        // Par un portail : le plus court payable ; pris si la marche seule est impossible ou bien plus longue.
+        let portal = cfg
+            .portals
+            .then(|| p.portal_routes.iter().filter(|r| p.me.money >= r.fee && r.walk(p.me.pos) <= cfg.max_travel_units && r.ground.dist2d(p.me.pos) > here && !refused(r.ground)).min_by(|a, b| a.walk(p.me.pos).total_cmp(&b.walk(p.me.pos))).copied())
+            .flatten();
+        match (walk, portal) {
+            (Some(g), Some(r)) if r.walk(p.me.pos) * PORTAL_GAIN < g.dist2d(p.me.pos) => Some(Route::Portal(r)),
+            (Some(g), _) => Some(Route::Walk(g)),
+            (None, Some(r)) => Some(Route::Portal(r)),
+            (None, None) => None,
+        }
     }
 
     /// Étape du voyage vers `t` : un point à `TRAVEL_LEG` au plus dans sa direction (le terrain lui-même s'il est
@@ -1055,6 +1141,16 @@ impl Brain {
     /// Une étape sans chemin ou bloquée : comptée pour la course chez le marchand si elle est en cours (abandonnée au
     /// troisième échec), sinon pour le voyage vers un terrain de chasse.
     fn route_failed(&mut self, now: Instant) {
+        if let (None, Some(r)) = (self.errand, self.portal) {
+            // Portail de départ injoignable : le terrain visé est écarté.
+            self.travel_fails += 1;
+            if self.travel_fails >= TRAVEL_FAILS {
+                self.refused.push((r.ground, now + REFUSE_GROUND_FOR));
+                self.portal = None;
+                self.travel_fails = 0;
+            }
+            return;
+        }
         if self.errand.is_some() {
             self.errand_fails += 1;
             if self.errand_fails >= TRAVEL_FAILS {

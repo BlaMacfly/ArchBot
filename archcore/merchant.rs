@@ -92,16 +92,22 @@ impl Merchants {
 /// Point où aborder un PNJ : sa position si le sol y est praticable, sinon le plus proche point praticable à 150, 300
 /// ou 450 unités autour (le PNJ reste à portée de commerce).
 pub fn approach(ctx: &WorldCtx, npc: &Npc) -> Option<Pos> {
-    let (x, z) = (npc.pos.x as f64, npc.pos.z as f64);
+    approach_at(ctx, npc.pos)
+}
+
+/// Point où aborder ce qui se trouve en `at` (PNJ, portail) : là si le sol est praticable, sinon le plus proche point
+/// praticable à 150, 300 ou 450 unités autour.
+pub fn approach_at(ctx: &WorldCtx, at: archcore_net::Vec3) -> Option<Pos> {
+    let (x, z) = (at.x as f64, at.z as f64);
     if !ctx.map.is_blocked(x, z) {
-        return Some(to_pos(npc.pos));
+        return Some(to_pos(at));
     }
     for r in [150.0, 300.0, 450.0] {
         for k in 0..8 {
             let a = k as f64 * std::f64::consts::FRAC_PI_4;
             let (px, pz) = (x + r * a.cos(), z + r * a.sin());
             if !ctx.map.is_blocked(px, pz) {
-                return Some(Pos::new(px as f32, ctx.map.height(px, pz).unwrap_or(npc.pos.y), pz as f32));
+                return Some(Pos::new(px as f32, ctx.map.height(px, pz).unwrap_or(at.y), pz as f32));
             }
         }
     }

@@ -483,3 +483,70 @@ fn reparation_pas_de_course_inutile() {
         assert!(brain.errand_kind() != Some(Errand::Repair), "{why}");
     }
 }
+
+/// Monde aux portails : un village sans proie à la mesure du bot, aucun terrain de chasse à pied, un portail à 3000
+/// unités qui mène à 80 000 unités, près d'un terrain peuplé.
+fn monde_aux_portails() -> Sim {
+    let mut me = warrior(1, Pos::new(0.0, 0.0, 0.0));
+    me.money = 500;
+    me.hp_potions = 20;
+    let mut sim = Sim::new(me);
+    sim.scan_radius = Some(4000.0);
+    sim.respawn_secs = Some(15.0);
+    for i in 0..4 {
+        sim.mobs.push(Mob::new(0x5000_0400 + i, Pos::new(82_000.0 + 300.0 * i as f32, 0.0, 1000.0), 3, 40, 2));
+    }
+    sim.portal_routes = vec![PortalRoute { id: 7, depart: Pos::new(3000.0, 0.0, 0.0), landing: Pos::new(80_000.0, 0.0, 0.0), ground: Pos::new(82_000.0, 0.0, 1000.0), fee: 100 }];
+    sim
+}
+
+/// Portail : aucun terrain de chasse à pied, le bot marche au portail, paie le trajet, arrive, rejoint le terrain et
+/// y chasse.
+#[test]
+fn portail_vers_un_terrain_lointain() {
+    let mut sim = monde_aux_portails();
+    let mut brain = Brain::new(40);
+    sim.run(&mut brain, &cfg(), 400.0, 0.5);
+    assert_eq!(sim.portal_trips, 1, "un seul trajet : {:?} ; trace : {:?}", brain.stats, sim.trace);
+    assert_eq!(brain.stats.portal_trips, 1);
+    assert_eq!(sim.me.money, 400, "trajet payé");
+    assert!(brain.stats.kills >= 2, "chasse sur le terrain : {:?}", brain.stats);
+    assert!(sim.me.pos.dist2d(Pos::new(82_000.0, 0.0, 1000.0)) <= 6000.0, "sur le terrain : {:?}", sim.me.pos);
+    assert!(brain.status_line().contains("1 trajet(s) en portail"));
+}
+
+/// Portail : un terrain à pied bien plus proche que l'itinéraire est préféré ; pas de trajet sans de quoi le payer, ni
+/// avec `ArchBot.Portals = 0`.
+#[test]
+fn portail_seulement_quand_il_le_faut() {
+    let mut sim = monde_aux_portails();
+    sim.hunting_grounds = vec![Pos::new(-9000.0, 0.0, 0.0)];
+    for i in 0..4 {
+        sim.mobs.push(Mob::new(0x5000_0500 + i, Pos::new(-9000.0 + 300.0 * i as f32, 0.0, 500.0), 3, 40, 2));
+    }
+    let mut brain = Brain::new(41);
+    sim.run(&mut brain, &cfg(), 200.0, 0.5);
+    assert_eq!(sim.portal_trips, 0);
+    assert!(brain.stats.relocations >= 1 && brain.portal().is_none() && brain.stats.kills >= 2, "voyage à pied et chasse : {:?}", brain.stats);
+
+    for (why, money, c) in [("pas de quoi payer", 50, cfg()), ("option désactivée", 500, BotConfig { portals: false, ..cfg() })] {
+        let mut sim = monde_aux_portails();
+        sim.me.money = money;
+        let mut brain = Brain::new(42);
+        sim.run(&mut brain, &c, 200.0, 0.5);
+        assert_eq!(sim.portal_trips, 0, "{why}");
+        assert!(brain.portal().is_none(), "{why}");
+    }
+}
+
+/// Portail en panne (trajet refusé par le serveur) : le terrain visé est écarté dix minutes, pas d'essais en boucle.
+#[test]
+fn portail_refuse_terrain_ecarte() {
+    let mut sim = monde_aux_portails();
+    sim.portals_broken = true;
+    let mut brain = Brain::new(43);
+    sim.run(&mut brain, &cfg(), 400.0, 0.5);
+    assert_eq!(sim.portal_trips, 0);
+    assert_eq!(sim.actions.get("portal").copied().unwrap_or(0), 1, "un seul essai en 400 s : {:?}", sim.actions);
+    assert_eq!(brain.stats.portal_trips, 0);
+}
