@@ -171,6 +171,14 @@ ArchBot.Shopping = 1
 
 ArchBot.PotionStock = 20
 
+#    ArchBot.AmmoStock
+#        Munitions visées après un passage chez le marchand pour un bot à l'arc
+#        (flèches) ou à l'arbalète (carreaux), 0 à 20000 ; il y retourne quand
+#        il en a le quart ou moins (aussitôt s'il n'en a plus).
+#        Défaut : 1000
+
+ArchBot.AmmoStock = 1000
+
 #    ArchBot.Portals
 #        1 : un bot autonome qui cherche un terrain de chasse peut prendre un
 #        portail (prix du trajet payé) quand le terrain est trop loin à pied

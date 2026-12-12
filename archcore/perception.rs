@@ -109,6 +109,7 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
         run_speed: f.status[9].max(1) as f64 / 10.0,
         hp_potions,
         mp_potions,
+        ammo: crate::world::ammo::needed(ctx, p).map(|(tid, _)| crate::world::ammo::count(&p.inventory, tid).clamp(0, u32::MAX as i64) as u32),
         free_slots: p.inventory.free_count() as u32,
         party,
         home,

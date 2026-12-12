@@ -24,6 +24,7 @@ cible inaccessible, exploration qui s'éloigne puis campe, progression d'expéri
 | Portails | `portail_vers_un_terrain_lointain` (aucun terrain à pied : marche au portail, trajet payé, arrivée à 80 000 unités, terrain rejoint et chasse), `portail_seulement_quand_il_le_faut` (terrain à pied bien plus proche préféré ; pas de quoi payer ; option désactivée), `portail_refuse_terrain_ecarte` (trajet refusé : un seul essai en 400 s) | PASS |
 | Soutien | `compagnon_soigne_et_renforce_son_maitre` (maître à 30 % de PV à 2000 unités : rejoint, soigné, renforcé sans relance tant que l'effet dure, renforcement propre entretenu, aucune incantation interrompue), `renforcement_relance_a_expiration` (effet de 20 s relancé à chaque fin pendant l'exploration ; rien avec `Buffs = 0`), `soutien_des_allies_desactive` | PASS |
 | Réparation | `reparation_puis_retour_a_la_chasse` (équipement usé en chassant : course chez le réparateur, réparation payée, retour sur son terrain et chasse reprise, pas de course chez le marchand), `reparation_pas_de_course_inutile` (équipement encore bon, pas de quoi payer, sac plein, option désactivée) | PASS |
+| Munitions | `archer_rachete_ses_fleches_et_reprend_la_chasse` (archer sans flèche : aucune proie engagée, course chez le marchand, 1000 flèches payées, chasse reprise), `archer_sans_fleche_attaque_fuit` (attaqué sans flèche : fuite vers le marchand, puis achat), `munitions_pas_de_course_inutile` (carquois garni, marchand sans flèches, pas de quoi payer, `AmmoStock = 0`, guerrier) | PASS |
 | Marchands | `marchand_rachete_les_potions_et_retourne_chasser` (chasse, potions presque épuisées : course à 12 000 unités, potions rachetées, retour sur son terrain et chasse reprise), `marchand_sac_plein_vendu`, `marchand_pas_de_course_inutile` (pas d'argent pour cinq potions, ou option désactivée) | PASS |
 | 7 — Charge (moteur seul) | `cout_de_cent_cerveaux` : 100 cerveaux × 1000 tours, **1,06 µs par pensée** (débogage, monde simulé compris) | PASS |
 
@@ -185,7 +186,11 @@ Portails : 298 trajets utilisables recensés ; 20 bots (`MaxTravelUnits = 15000`
 portail sur 11 (niveaux 4 à 7), 9 trajets payés (100 pièces) d'Anchorville vers Scout's Rest et de Norine vers Old
 Tent Village (noms coréens des points dans le journal), arrivées à moins de 1500 unités du terrain visé, aucun refus ;
 relevé ensuite : 7 à 12 victoires par bot sur place, une mort à l'arrivée ; 0 erreur ; `sim bots` 16 PASS sur 16.
-Vu en passant : un archer sans flèches (munition 194) attaque sans jamais tirer, voir LIMITATIONS.md.
+Munitions (`ARCHCORE_TRACE=1`, 20 bots, 5 min) : 29 marchands de potions dont 24 vendent des munitions ; les trois
+archers créés sans flèches les rachètent (1000 flèches chacun, chez Zion et Darryl ; Thaepeim, à Scout's Rest, va
+jusqu'à Darryl à 63 000 unités), aucune attaque arrêtée faute de flèche, puis 9 et 12 victoires pour deux d'entre
+eux ; le troisième reprend un portail vers son terrain et tire de nouveau. Flèches à 0 pièce (prix 0,1 arrondi par
+l'import d'ArchCore). 0 erreur ; `sim bots` 16 PASS sur 16.
 
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de

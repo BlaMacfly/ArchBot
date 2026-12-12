@@ -109,6 +109,8 @@ pub struct Sim {
     pub scan_radius: Option<f64>,
     /// Marchand proposé au bot ; `shops` : passages réussis (à 600 unités au plus, comme le serveur).
     pub merchant: Option<MerchantView>,
+    /// Attaques arrêtées faute de munition.
+    pub no_ammo_refusals: u32,
     pub shops: u32,
     /// Compétences apprises ; prêtes 3 s après un lancement. Effets posés (compétence, cible, fin) ; soins et
     /// renforcements reçus par le maître.
@@ -175,6 +177,7 @@ impl Sim {
             wear_per_hit: 0.0,
             full_repair_price: 1000,
             portal_routes: Vec::new(),
+            no_ammo_refusals: 0,
             portal_trips: 0,
             portals_broken: false,
         }
@@ -358,7 +361,7 @@ impl Sim {
                         self.repairs += 1;
                     }
                 }
-                Action::Shop { hp_potions, .. } => {
+                Action::Shop { hp_potions, ammo, .. } => {
                     if let Some(m) = self.merchant.filter(|m| m.pos.dist2d(self.me.pos) <= 650.0) {
                         // Vente : 10 pièces par objet ; achat : autant de potions que demandé et payable.
                         self.me.money += 10 * self.me.junk_items as u64;
@@ -367,6 +370,11 @@ impl Sim {
                         let n = (*hp_potions as u64).min(self.me.money / m.potion_price.max(1)) as u32;
                         self.me.money -= n as u64 * m.potion_price;
                         self.me.hp_potions += n;
+                        if let (Some(have), Some(price)) = (self.me.ammo, m.ammo_price) {
+                            let k = if price == 0 { *ammo as u64 } else { (*ammo as u64).min(self.me.money / price) };
+                            self.me.money -= k * price;
+                            self.me.ammo = Some(have + k as u32);
+                        }
                         self.shops += 1;
                     }
                 }
@@ -407,8 +415,15 @@ impl Sim {
                         if self.me.dest.is_none() {
                             self.me.dest = Some(self.me.pos.at_distance_from(m.pos, m.hit_range / 2.0));
                         }
+                    } else if self.me.ammo == Some(0) {
+                        // Plus de munition : le coup ne part pas, l'attaque est arrêtée (comme le serveur).
+                        self.me.attacking = None;
+                        self.no_ammo_refusals += 1;
                     } else if self.t - self.last_hit >= 1.0 {
                         self.me.dest = None;
+                        if let Some(n) = self.me.ammo.as_mut() {
+                            *n -= 1;
+                        }
                         self.last_hit = self.t;
                         self.last_combat = self.t;
                         m.hp -= self.my_damage;

@@ -265,7 +265,7 @@ impl Manager {
         }
         if self.cfg.shopping && self.merchants.is_none() {
             let m = merchant::Merchants::build(&world.ctx);
-            info!("[archbot] {} marchand(s) de potions", m.list.len());
+            info!("[archbot] {} marchand(s) de potions, dont {} vendent des munitions", m.list.len(), m.list.iter().filter(|x| !x.ammo.is_empty()).count());
             self.merchants = Some(m);
         }
         if self.cfg.repairs && self.repairers.is_none() {

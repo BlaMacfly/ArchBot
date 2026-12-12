@@ -23,6 +23,10 @@ pub fn should_flee(me: &SelfView, threat: &Threat, cfg: &BotConfig) -> bool {
     if me.invincible || threat.count == 0 || cfg.flee_hp_pct <= 0.0 {
         return false;
     }
+    // Archer sans munition : il ne peut pas se défendre (le serveur arrête chacune de ses attaques), il fuit.
+    if me.ammo == Some(0) {
+        return true;
+    }
     me.hp_ratio() * 100.0 < cfg.flee_hp_pct && (me.hp_potions == 0 || threat.count >= 2 || threat.max_level > me.level + 2)
 }
 
@@ -101,7 +105,9 @@ mod tests {
         assert!(should_flee(&SelfView { hp_potions: 2, ..low.clone() }, &Threat { max_level: 13, ..one }, &cfg), "trop haut");
         assert!(!should_flee(&SelfView { invincible: true, ..low.clone() }, &one, &cfg));
         assert!(!should_flee(&low, &Threat::default(), &cfg), "personne");
-        assert!(!should_flee(&SelfView { hp: 50, ..low }, &one, &cfg));
+        assert!(!should_flee(&SelfView { hp: 50, ..low.clone() }, &one, &cfg));
+        assert!(should_flee(&SelfView { hp: 100, hp_potions: 5, ammo: Some(0), ..low.clone() }, &one, &cfg), "archer sans flèche");
+        assert!(!should_flee(&SelfView { hp: 100, hp_potions: 5, ammo: Some(10), ..low }, &one, &cfg));
     }
 
     #[test]

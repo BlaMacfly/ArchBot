@@ -66,7 +66,7 @@ Priorités d'un tour, de la plus haute à la plus basse :
 | Priorité | Décision |
 |---|---|
 | mort | `Dead` → après `ResurrectDelaySeconds`, `Resurrecting` → `Action::Resurrect` (relancée toutes les 5 s) |
-| fuite | PV < `FleeHpPercent`, attaqué, et sans potion / en surnombre / face à plus fort : `Fleeing` vers le refuge (ancrage à moins de 8000) ou à l'opposé des menaces par bonds de 3500 ; 3 s sans agresseur → `Recovering` |
+| fuite | attaqué sans munition (archer : ses attaques ne partent pas), vers le marchand qui en vend s'il est connu ; ou PV < `FleeHpPercent`, attaqué, et sans potion / en surnombre / face à plus fort : `Fleeing` vers le refuge (ancrage à moins de 8000) ou à l'opposé des menaces par bonds de 3500 ; 3 s sans agresseur → `Recovering` |
 | potions | en combat (ou mana) sous les seuils, 2,5 s entre deux |
 | combat | riposte à qui frappe (le plus proche, puis le plus faible) ; sinon selon le mode : autonome → cible éligible (fenêtre de niveau, pas déjà engagée par un autre joueur hors groupe, la plus proche avec un coût par écart de niveau) ; compagnon → défensif (qui attaque le maître, puis sa cible), offensif (+ monstres à 1500 du maître), passif (rien, sauf ordre `attack`). En combat : soin (soi ou un allié à portée, le plus blessé d'abord), sinon compétence offensive réelle (prête, payable, à portée), sinon renforcement s'il reste la moitié des PM ; placement au bout de la portée pour les classes à distance, `Attack` |
 | cible morte | victoire comptée, terrain de chasse recentré ici |
@@ -75,7 +75,7 @@ Priorités d'un tour, de la plus haute à la plus basse :
 | soutien | au calme : soin du plus blessé (le bot sous le seuil de sa classe, un allié sous 60 % de PV : membre du groupe ou maître), puis renforcement manquant (sur soi, sur un allié à 1500 unités au plus, ou de groupe s'il manque à un membre dans la zone), en gardant 30 % des PM ; arrêt puis incantation (un déplacement l'interromprait), rien d'autre tant qu'elle dure ; un allié hors de portée est rejoint (3000 unités au plus pour un soin) ; même compétence sur la même cible pas avant 2 s (soin) ou 8 s (renforcement) plus l'incantation |
 | portail | autonome, au calme : terrain choisi par un itinéraire par portail (voir plus bas) → marche jusqu'au portail de départ ; à 1200 unités, arrêt puis `Action::UsePortal` ; à l'arrivée (4000 unités du point d'arrivée au plus), voyage à pied vers le terrain ; sans arrivée après 6 s, ou portail injoignable trois fois, terrain écarté dix minutes |
 | réparateur | autonome, au calme, avant le marchand : un objet porté sous `RepairBelowPercent` de sa durabilité, de quoi payer la réparation (sans la taxe) et une place dans le sac → course chez le réparateur proposé par l'hôte, comme chez le marchand ; à 450 unités, `Action::Repair` ; 5 min entre deux courses de réparation (délai propre, distinct de celui du marchand) |
-| marchand | autonome, au calme : potions de vie au quart de `PotionStock` ou moins (et de quoi en racheter cinq), ou sac presque plein (2 places au plus) d'au moins 3 objets sans usage → course chez le marchand proposé par l'hôte : plus de nouvelle proie (riposte seulement), trajet par étapes comme un voyage ; à 450 unités, `Action::Shop` (vente puis achat par l'hôte), retour au terrain de chasse ; 10 min au plus, 5 min entre deux courses, abandon après trois étapes manquées |
+| marchand | autonome, au calme : potions de vie au quart de `PotionStock` ou moins (et de quoi en racheter cinq), munitions de son arme au quart de `AmmoStock` ou moins (marchand qui en vend, de quoi en payer cent, une place dans le sac), ou sac presque plein (2 places au plus) d'au moins 3 objets sans usage → course chez le marchand proposé par l'hôte : plus de nouvelle proie (riposte seulement), trajet par étapes comme un voyage ; à 450 unités, `Action::Shop` (vente, puis achat des potions et des munitions par l'hôte), retour au terrain de chasse ; 10 min au plus, 5 min entre deux courses, abandon après trois étapes manquées |
 | repos | PV < `RestHpPercent` sans agresseur : immobile jusqu'à `RestUntilPercent` (régénération du serveur) |
 | mode | compagnon : suivi en formation (arc derrière le maître), `Stay` ; autonome : exploration |
 
@@ -128,6 +128,11 @@ réparation (fonction 17 : forgerons, éleveurs) et propose à chaque bot autono
 le prix de leur réparation au calcul du client. ArchCore ne réparant que les objets du sac, `Action::Repair` range
 chaque objet usé, envoie la demande du client (0x34, op 0, coût taxe comprise calculé par `repair::quote`), puis le
 porte de nouveau (la dague suit la rapière).
+
+**Munitions** (`ArchBot.AmmoStock`). `SelfView::ammo` compte les flèches (arc) ou carreaux (arbalète) du sac quand
+l'arme tenue en use (règle `Rules.Ammunition` d'ArchCore). Le marchand proposé est alors, s'il y en a un à portée de
+voyage, le plus proche qui en vend aussi (`MerchantView::ammo_price`), jusqu'à trois fois `MaxTravelUnits` quand le
+bot n'en a plus ; sans munition, le bot n'engage plus de proie et fuit qui l'attaque, vers ce marchand.
 
 **Marchands** (`ArchBot.Shopping`, `archcore/merchant.rs`). L'adaptateur recense au premier tour les PNJ dont la
 boutique vend une potion de vie (au prix en or seul) et un point praticable où les aborder ; il propose à chaque bot

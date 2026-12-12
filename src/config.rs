@@ -53,6 +53,9 @@ pub struct BotConfig {
     /// `ArchBot.PotionStock` : potions de vie visées après un passage chez le marchand (la moitié en mana pour un
     /// lanceur de sorts) ; le bot y retourne quand il en a le quart ou moins.
     pub potion_stock: u32,
+    /// `ArchBot.AmmoStock` : munitions visées après un passage chez le marchand (archers : flèches ou carreaux) ; le
+    /// bot y retourne quand il en a le quart ou moins.
+    pub ammo_stock: u32,
     /// `ArchBot.Portals` : un bot autonome prend un portail vers un terrain de chasse trop loin à pied, ou impossible à
     /// rejoindre à pied.
     pub portals: bool,
@@ -121,6 +124,7 @@ impl Default for BotConfig {
             max_travel_units: 50_000.0,
             shopping: true,
             potion_stock: 20,
+            ammo_stock: 1000,
             portals: true,
             repairs: true,
             repair_below_pct: 20.0,
@@ -173,6 +177,7 @@ pub const KEYS: &[&str] = &[
     "ArchBot.MaxTravelUnits",
     "ArchBot.Shopping",
     "ArchBot.PotionStock",
+    "ArchBot.AmmoStock",
     "ArchBot.Portals",
     "ArchBot.Repairs",
     "ArchBot.RepairBelowPercent",
@@ -313,6 +318,7 @@ impl BotConfig {
             max_travel_units: r.bounded("ArchBot.MaxTravelUnits", d.max_travel_units, 0.0, 1_000_000.0),
             shopping: r.flag("ArchBot.Shopping", d.shopping),
             potion_stock: r.bounded("ArchBot.PotionStock", d.potion_stock, 0, 200),
+            ammo_stock: r.bounded("ArchBot.AmmoStock", d.ammo_stock, 0, 20000),
             portals: r.flag("ArchBot.Portals", d.portals),
             repairs: r.flag("ArchBot.Repairs", d.repairs),
             repair_below_pct: r.bounded("ArchBot.RepairBelowPercent", d.repair_below_pct, 1.0, 90.0),

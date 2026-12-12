@@ -1,7 +1,8 @@
-//! Marchands : ceux qui vendent des potions, le butin sans usage d'un bot, et le passage en boutique.
+//! Marchands : ceux qui vendent des potions (et des munitions), le butin sans usage d'un bot, et le passage en
+//! boutique.
 //!
 //! Le passage rejoue les paquets du client (AgcmEventNPCTrade, 0x32) : ouverture de la boutique (op 0), vente de
-//! chaque objet sans usage (op 3), achat des potions (op 2), puis fermeture. Prix, taxe de la région, portée du PNJ,
+//! chaque objet sans usage (op 3), achat des potions et des munitions de l'arme tenue (op 2), puis fermeture. Prix, taxe de la région, portée du PNJ,
 //! place dans le sac, objets verrouillés ou de quête : les règles de `npc_trade.rs` s'appliquent, le bot n'en contourne
 //! aucune.
 
@@ -18,6 +19,9 @@ use archcore_net::{build_mini, build_packet, decode_packet, Fields};
 const SHOP_RANGE: f64 = 650.0;
 /// Part de l'argent du bot qu'un achat de potions peut dépenser.
 const SPEND_SHARE: f64 = 0.6;
+/// Un archer qui n'a plus de munitions cherche un marchand qui en vend jusqu'à ce multiple de `MaxTravelUnits` : sans
+/// elles, il ne peut plus chasser.
+const EMPTY_QUIVER_REACH: f64 = 3.0;
 
 /// Un marchand qui vend des potions de vie.
 #[derive(Clone, Debug)]
@@ -26,6 +30,8 @@ pub struct Merchant {
     pub pos: Pos,
     /// Potions de vie de sa boutique (TID).
     pub hp_potions: Vec<u32>,
+    /// Munitions de sa boutique (flèches, carreaux : TID).
+    pub ammo: Vec<u32>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -53,8 +59,13 @@ impl Merchants {
         for npc in &ctx.npcs.npcs {
             let Some(event) = npc.events.iter().find(|e| e.function == event_function::NPC_TRADE) else { continue };
             let mut hp = Vec::new();
+            let mut ammo = Vec::new();
             for entry in npc_trade::shop_entries(&ctx.catalog, event) {
                 let Some(d) = ctx.catalog.get(entry.tid) else { continue };
+                if matches!(entry.tid, crate::world::ammo::ARROW | crate::world::ammo::BOLT) && d.charisma_price == 0 && d.coin_price == 0 {
+                    ammo.push(entry.tid);
+                    continue;
+                }
                 let Some(potion) = d.potion.as_ref() else { continue };
                 if d.npc_price <= 0 || d.charisma_price > 0 || d.coin_price > 0 {
                     continue;
@@ -67,25 +78,33 @@ impl Merchants {
                 continue;
             }
             let Some(pos) = approach(ctx, npc) else { continue };
-            list.push(Merchant { pos, hp_potions: hp });
+            list.push(Merchant { pos, hp_potions: hp, ammo });
         }
         Merchants { list }
     }
 
     /// Marchand le plus proche de `from`, à `max` unités au plus, qui vend une potion de vie que le personnage peut
-    /// boire ; avec le prix de la moins chère de ces potions.
+    /// boire ; avec le prix de la moins chère de ces potions. Pour un personnage dont l'arme use des munitions, le
+    /// plus proche qui en vend aussi, s'il y en a un à portée (jusqu'à `EMPTY_QUIVER_REACH` fois plus loin s'il n'en a
+    /// plus) ; avec leur prix à l'unité.
     pub fn for_player(&self, ctx: &WorldCtx, p: &crate::world::Player, max: f64) -> Option<MerchantView> {
         let from = to_pos(p.ch.pos());
         let w = who(p);
-        self.list
+        let needed = crate::world::ammo::needed(ctx, p).map(|(tid, _)| tid);
+        let empty = needed.is_some_and(|t| crate::world::ammo::count(&p.inventory, t) <= 0);
+        let views: Vec<(f64, MerchantView)> = self
+            .list
             .iter()
             .filter_map(|m| {
                 let price = m.hp_potions.iter().filter(|t| usable(ctx, **t, w)).filter_map(|t| ctx.catalog.get(*t)).map(|d| d.npc_price).min()?;
+                let ammo_price = needed.filter(|t| m.ammo.contains(t)).and_then(|t| ctx.catalog.get(t)).map(|d| d.npc_price.max(0) as u64);
                 let d = m.pos.dist2d(from);
-                (d <= max).then_some((d, MerchantView { pos: m.pos, potion_price: price.max(1) as u64 }))
+                let reach = if empty && ammo_price.is_some() { max * EMPTY_QUIVER_REACH } else { max };
+                (d <= reach).then_some((d, MerchantView { pos: m.pos, potion_price: price.max(1) as u64, ammo_price }))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, v)| v)
+            .collect();
+        let nearest = |v: &mut dyn Iterator<Item = &(f64, MerchantView)>| v.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, m)| *m);
+        nearest(&mut views.iter().filter(|(_, m)| m.ammo_price.is_some())).or_else(|| nearest(&mut views.iter()))
     }
 }
 
@@ -163,9 +182,9 @@ fn trade_packet(fields: Fields) -> anyhow::Result<archcore_net::Packet> {
 }
 
 /// Passage chez le marchand à portée : vend le butin sans usage, puis achète `hp` potions de vie et `mp` de mana au
-/// plus (la meilleure que le bot peut boire et payer, 60 % de son argent au plus). Rien si aucun marchand n'est à
-/// portée.
-pub async fn shop(world: &World, st: &mut WorldState, sid: u32, hp: u32, mp: u32) -> anyhow::Result<()> {
+/// plus (la meilleure que le bot peut boire et payer, 60 % de son argent au plus), et `ammo` munitions de l'arme tenue
+/// (60 % de ce qui reste au plus). Rien si aucun marchand n'est à portée.
+pub async fn shop(world: &World, st: &mut WorldState, sid: u32, hp: u32, mp: u32, ammo: u32) -> anyhow::Result<()> {
     let ctx = &world.ctx;
     let Some(p) = st.players.get(&sid) else { return Ok(()) };
     if p.dead || !p.in_game {
@@ -234,6 +253,25 @@ pub async fn shop(world: &World, st: &mut WorldState, sid: u32, hp: u32, mp: u32
         let got = held(st, sid, tid) - before;
         if got > 0 {
             bought.push(format!("{got} × {}", ctx.catalog.get(tid).map(|d| d.name.as_str()).unwrap_or("?")));
+        }
+    }
+    // Munitions de l'arme tenue (flèches, carreaux) : une pile au plus.
+    let needed = st.players.get(&sid).and_then(|p| crate::world::ammo::needed(ctx, p)).map(|(tid, _)| tid);
+    if let (Some(tid), true) = (needed, ammo > 0) {
+        let p = &st.players[&sid];
+        let entry = p.shop.as_ref().and_then(|s| s.items.iter().find(|it| it.tid == tid).map(|it| it.iid));
+        if let (Some(iid), Some(d)) = (entry, ctx.catalog.get(tid)) {
+            let budget = (p.ch.money as f64 * SPEND_SHARE) as i64;
+            let count = (ammo as i64).min(d.stack.max(1)).min(if d.npc_price > 0 { budget / d.npc_price } else { i64::MAX });
+            if count >= 1 {
+                let detail = build_mini(&mini::NPC_TRADE_DETAIL, &Fields::new(&mini::NPC_TRADE_DETAIL).with(2, count));
+                let before = held(st, sid, tid);
+                npc_trade::on_packet(ctx, st, sid, &trade_packet(Fields::new(s).with(1, trade_op::BUY).with(3, iid).with(4, detail))?).await?;
+                let got = held(st, sid, tid) - before;
+                if got > 0 {
+                    bought.push(format!("{got} × {}", d.name));
+                }
+            }
         }
     }
     npc_trade::close(st, sid);

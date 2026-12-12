@@ -470,7 +470,7 @@ impl Brain {
             return out;
         }
         if survival::should_flee(&p.me, &threat, cfg) {
-            self.enter(BotState::Fleeing, now, "low hp");
+            self.enter(BotState::Fleeing, now, if p.me.ammo == Some(0) { "no ammo" } else { "low hp" });
             self.stats.flees += 1;
             self.target = None;
             self.nav.clear();
@@ -669,7 +669,9 @@ impl Brain {
             self.flee_clear_since = None;
         }
         let threats: Vec<&MonsterView> = p.monsters.iter().filter(|m| m.alive && m.aggro_me).collect();
-        let mut fp = self.flee_point.unwrap_or_else(|| survival::flee_point(&p.me, &threats, p.terrain));
+        // Archer sans munition : il fuit vers le marchand qui en vend (s'il est connu), où il ira de toute façon.
+        let to_shop = p.merchant.filter(|m| p.me.ammo == Some(0) && m.ammo_price.is_some()).and_then(|m| self.travel_leg(p, m.pos));
+        let mut fp = to_shop.or(self.flee_point).unwrap_or_else(|| survival::flee_point(&p.me, &threats, p.terrain));
         if p.me.pos.dist2d(fp) < ARRIVAL_TOLERANCE {
             fp = survival::flee_point(&p.me, &threats, p.terrain);
         }
@@ -712,7 +714,7 @@ impl Brain {
         } else {
             match &self.mode {
                 Mode::Autonomous => {
-                    let fit = me.hp_ratio() * 100.0 >= cfg.engage_hp_pct && self.state != BotState::Recovering && self.errand.is_none();
+                    let fit = me.hp_ratio() * 100.0 >= cfg.engage_hp_pct && self.state != BotState::Recovering && self.errand.is_none() && me.ammo != Some(0);
                     if fit {
                         targeting::pick_autonomous(me, &p.monsters, cfg, &bl)
                     } else {
@@ -819,7 +821,8 @@ impl Brain {
                     Errand::Shop => {
                         let hp = cfg.potion_stock.saturating_sub(p.me.hp_potions);
                         let mp = if p.me.class == ClassKind::Caster { (cfg.potion_stock / 2).saturating_sub(p.me.mp_potions) } else { 0 };
-                        out.push(Action::Shop { hp_potions: hp, mp_potions: mp });
+                        let ammo = p.me.ammo.map_or(0, |n| cfg.ammo_stock.saturating_sub(n));
+                        out.push(Action::Shop { hp_potions: hp, mp_potions: mp, ammo });
                         self.stats.shop_visits += 1;
                     }
                     Errand::Repair => {
@@ -1103,7 +1106,8 @@ impl Brain {
     }
 
     /// Course à faire : réparation d'abord (un objet porté sous `RepairBelowPercent`, de quoi payer, une place dans le
-    /// sac pour l'y ranger le temps de la réparation), sinon marchand (potions presque épuisées, sac presque plein).
+    /// sac pour l'y ranger le temps de la réparation), sinon marchand (potions ou munitions presque épuisées, sac
+    /// presque plein).
     fn wants_errand(&self, p: &Perception, cfg: &BotConfig) -> Option<(Pos, Errand)> {
         if self.errand.is_some() || !matches!(self.mode, Mode::Autonomous) {
             return None;
@@ -1122,7 +1126,12 @@ impl Brain {
         let m = p.merchant?;
         let low = cfg.potion_stock > 0 && p.me.hp_potions <= cfg.potion_stock / 4 && m.potion_price > 0 && p.me.money >= m.potion_price * 5;
         let full = p.me.free_slots <= 2 && p.me.junk_items >= 3;
-        (low || full).then_some((m.pos, Errand::Shop))
+        // Munitions au quart du stock visé (ou épuisées), chez un marchand qui en vend, de quoi en payer cent.
+        let ammo = match (p.me.ammo, m.ammo_price) {
+            (Some(n), Some(price)) => cfg.ammo_stock > 0 && n <= cfg.ammo_stock / 4 && p.me.money >= price * 100 && p.me.free_slots >= 1,
+            _ => false,
+        };
+        (low || full || ammo).then_some((m.pos, Errand::Shop))
     }
 
     /// Fin d'une course (faite, trop longue ou impossible) : la suivante du même motif attend `ERRAND_COOLDOWN`.

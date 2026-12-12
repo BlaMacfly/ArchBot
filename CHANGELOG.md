@@ -1,5 +1,22 @@
 # Journal des versions
 
+## Non publié — 2026-12-12 (munitions)
+
+- **Munitions** (`ArchBot.AmmoStock`, 1000) : un bot à l'arc ou à l'arbalète compte ses flèches ou carreaux ; au quart
+  du stock visé, il va chez le marchand qui en vend (le plus proche, jusqu'à trois fois `MaxTravelUnits` s'il n'en a
+  plus) et en rachète avec ses potions. Sans munition, il n'engage plus de proie et fuit qui l'attaque, vers ce
+  marchand : le serveur arrêtait chacune de ses attaques.
+- Adaptateur : marchands de munitions recensés (24 sur 29 marchands de potions), achat par les paquets du client.
+- Vérifié : ArchBot 68 tests (3 scénarios de plus), ArchCore patché 421 tests, `sim bots` 16/16 ; 20 bots sur le
+  serveur de test : les trois archers créés sans flèches en rachètent 1000 et chassent de nouveau, 0 erreur. Patch
+  d'ArchCore inchangé. Les flèches sont gratuites dans ArchCore (prix de 0,1 arrondi à 0 à l'import).
+
+EN — Ammunition: a bow or crossbow bot counts its arrows or bolts; at a quarter of `ArchBot.AmmoStock` (1000) it walks
+to the nearest merchant that sells them (up to three times `MaxTravelUnits` when it has none left) and buys them with
+its potions. Out of ammunition, it no longer engages prey and flees attackers towards that merchant. 68 engine tests,
+421 patched ArchCore tests, `sim bots` 16/16, live run with 20 bots (the three archers created without arrows buy 1000
+and hunt again, no error).
+
 ## Non publié — 2026-12-12 (portails)
 
 - **Portails** (`ArchBot.Portals`) : un bot autonome qui cherche un terrain de chasse de son niveau peut prendre un

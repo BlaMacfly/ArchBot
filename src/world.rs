@@ -152,6 +152,8 @@ pub struct SelfView {
     pub run_speed: f64,
     pub hp_potions: u32,
     pub mp_potions: u32,
+    /// Munitions de l'arme tenue (flèches d'un arc, carreaux d'une arbalète) ; `None` si elle n'en use pas.
+    pub ammo: Option<u32>,
     pub free_slots: u32,
     pub party: Option<PartyView>,
     /// Point d'ancrage (lieu d'apparition ou village) : centre de l'exploration, refuge de la fuite.
@@ -194,6 +196,7 @@ impl Default for SelfView {
             run_speed: 1200.0,
             hp_potions: 0,
             mp_potions: 0,
+            ammo: None,
             free_slots: 64,
             party: None,
             home: Pos::default(),
@@ -389,11 +392,13 @@ impl PortalRoute {
     }
 }
 
-/// Un marchand vu par le moteur : où l'aborder, et le prix d'une potion de vie à la mesure du bot (sans la taxe).
+/// Un marchand vu par le moteur : où l'aborder, le prix d'une potion de vie à la mesure du bot (sans la taxe), et
+/// celui d'une munition de son arme s'il en vend (`None` sinon ; 0 : gratuite).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MerchantView {
     pub pos: Pos,
     pub potion_price: u64,
+    pub ammo_price: Option<u64>,
 }
 
 impl<'a> Perception<'a> {
@@ -452,8 +457,8 @@ pub enum Action {
     PartyInvite(EntityId),
     PartyLeave,
     /// Chez le marchand à portée : vendre les objets sans usage, puis acheter ces nombres de potions de vie et de
-    /// mana au plus (l'hôte applique prix, taxe et place dans le sac).
-    Shop { hp_potions: u32, mp_potions: u32 },
+    /// mana et de munitions de son arme au plus (l'hôte applique prix, taxe et place dans le sac).
+    Shop { hp_potions: u32, mp_potions: u32, ammo: u32 },
     /// Chez le réparateur à portée : faire réparer l'équipement porté usé (l'hôte applique prix, taxe et règles).
     Repair,
     /// Au portail de départ d'un itinéraire : s'y faire téléporter (l'hôte applique portée, prix, race, combat).

@@ -5,10 +5,12 @@
 - **Pas de vérification avec le client ArchLord réel** : seulement avec le client simulé d'ArchCore.
 - **Pas de test de charge mené à terme** (voir TESTS.md § 3) : aucun nombre de bots n'est garanti.
 - **Marchands** : un bot autonome rachète des potions de vie (et de mana pour un lanceur de sorts) et vend son butin
-  sans usage, et fait réparer son équipement porté usé chez un réparateur (forgeron, éleveur), mais n'achète ni
-  équipement, ni parchemins, ni flèches. Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
-  pied, sans portail. Les compagnons n'y vont pas. **Un archer à court de flèches** (bot créé sans munitions, ou
-  carquois vidé) engage les monstres sans pouvoir tirer (« plus de munition ») et ne gagne plus rien. Un objet du sac usé n'est pas réparé (seulement ce qui est porté).
+  sans usage, rachète flèches ou carreaux s'il tire à l'arc ou à l'arbalète, et fait réparer son équipement porté usé
+  chez un réparateur (forgeron, éleveur), mais n'achète ni équipement ni parchemins. Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
+  pied, sans portail. Les compagnons n'y vont pas. Un archer sans munitions va jusqu'au marchand qui en vend
+  le plus proche, jusqu'à trois fois `MaxTravelUnits` ; plus loin, ou sans de quoi en payer cent, il ne chasse plus :
+  il fuit qui l'attaque et explore. Les flèches et carreaux coûtent 0,1 pièce dans les données ; ArchCore importe ce
+  prix arrondi à 0, ils sont donc gratuits pour l'instant (à corriger côté ArchCore). Un objet du sac usé n'est pas réparé (seulement ce qui est porté).
 - **Pas de quêtes, pas de PvP, pas de montures, pas de guildes** pour les bots ; pas de parchemin de retour ni de
   téléportation hors des portails. Les 3 235 quêtes de Webzen (PNJ et objets du monde, ramassage op 11) sont ignorées : un bot n'en prend
   aucune, les objets du monde à quêtes ne sont pas des monstres et n'entrent pas dans sa perception.
@@ -46,7 +48,7 @@
 
 ## Fonctionnalités futures
 
-- Achat d'équipement et de munitions chez les marchands ; marchands et réparation pour les compagnons.
+- Achat d'équipement chez les marchands ; marchands et réparation pour les compagnons.
 - Enchaînement de plusieurs portails, parchemins de retour.
 - Rôles tank / dégâts / soutien actifs, groupes de bots autonomes, purges et résurrection des alliés.
 - Quêtes simples (chasse) et dialogues avec les PNJ.

@@ -313,7 +313,7 @@ fn monde_avec_marchand() -> Sim {
     for i in 0..4 {
         sim.mobs.push(Mob::new(0x5000_0300 + i, Pos::new(1500.0 + 300.0 * i as f32, 0.0, 800.0), 3, 40, 2));
     }
-    sim.merchant = Some(MerchantView { pos: Pos::new(-12_000.0, 0.0, 0.0), potion_price: 10 });
+    sim.merchant = Some(MerchantView { pos: Pos::new(-12_000.0, 0.0, 0.0), potion_price: 10, ammo_price: None });
     sim
 }
 
@@ -549,4 +549,69 @@ fn portail_refuse_terrain_ecarte() {
     assert_eq!(sim.portal_trips, 0);
     assert_eq!(sim.actions.get("portal").copied().unwrap_or(0), 1, "un seul essai en 400 s : {:?}", sim.actions);
     assert_eq!(brain.stats.portal_trips, 0);
+}
+
+/// Archer à court de flèches : plus de nouvelle proie, course chez le marchand qui en vend, flèches rachetées (le
+/// stock visé, au prix), puis chasse reprise.
+#[test]
+fn archer_rachete_ses_fleches_et_reprend_la_chasse() {
+    let mut sim = monde_avec_marchand();
+    sim.me.class = ClassKind::Ranged;
+    sim.me.attack_range = 800.0;
+    sim.me.hp_potions = 20;
+    sim.me.ammo = Some(0);
+    sim.merchant = Some(MerchantView { ammo_price: Some(1), ..sim.merchant.unwrap() });
+    let mut brain = Brain::new(51);
+    sim.run(&mut brain, &cfg(), 240.0, 0.5);
+    assert_eq!(sim.shops, 1, "un passage chez le marchand : {:?} ; trace : {:?}", brain.stats, sim.trace);
+    assert_eq!(sim.no_ammo_refusals, 0, "aucune proie engagée sans flèche");
+    let after_shop = sim.me.ammo.unwrap();
+    assert!(after_shop >= 800, "flèches rachetées : {after_shop}");
+    assert!(sim.me.money <= 1000 - 800, "flèches payées : {}", sim.me.money);
+    sim.run(&mut brain, &cfg(), 240.0, 0.5);
+    assert!(brain.stats.kills >= 2, "chasse reprise : {:?}", brain.stats);
+    assert!(sim.me.ammo.unwrap() < after_shop, "flèches tirées");
+    assert_eq!(sim.blocked_steps, 0);
+}
+
+/// Munitions : pas de course avec un carquois encore garni, chez un marchand qui n'en vend pas, sans de quoi en
+/// payer cent, ou avec `AmmoStock = 0` ; un guerrier (sans munitions) n'y va pas pour cela.
+#[test]
+fn munitions_pas_de_course_inutile() {
+    let cases: [(&str, Option<u32>, Option<u64>, u64, u32); 5] = [
+        ("carquois garni", Some(600), Some(1), 1000, 1000),
+        ("marchand sans flèches", Some(0), None, 1000, 1000),
+        ("pas de quoi payer", Some(0), Some(20), 1000, 1000),
+        ("stock visé nul", Some(0), Some(1), 1000, 0),
+        ("guerrier", None, Some(1), 1000, 1000),
+    ];
+    for (why, ammo, price, money, stock) in cases {
+        let mut sim = monde_avec_marchand();
+        sim.me.hp_potions = 20;
+        sim.me.ammo = ammo;
+        sim.me.money = money;
+        sim.merchant = Some(MerchantView { ammo_price: price, ..sim.merchant.unwrap() });
+        let mut brain = Brain::new(52);
+        sim.run(&mut brain, &BotConfig { ammo_stock: stock, ..cfg() }, 120.0, 0.5);
+        assert_eq!(sim.shops, 0, "{why} : {:?}", brain.stats);
+    }
+}
+
+/// Archer sans flèche attaqué en route : il fuit au lieu de riposter pour rien, puis va racheter ses flèches.
+#[test]
+fn archer_sans_fleche_attaque_fuit() {
+    let mut sim = monde_avec_marchand();
+    sim.me.class = ClassKind::Ranged;
+    sim.me.attack_range = 800.0;
+    sim.me.hp_potions = 20;
+    sim.me.ammo = Some(0);
+    sim.merchant = Some(MerchantView { ammo_price: Some(1), ..sim.merchant.unwrap() });
+    // Un monstre agressif tout près.
+    let mut m = Mob::new(0x5000_0900, Pos::new(300.0, 0.0, 0.0), 3, 40, 2);
+    m.aggro.push(sim.me.id);
+    sim.mobs.push(m);
+    let mut brain = Brain::new(53);
+    sim.run(&mut brain, &cfg(), 240.0, 0.5);
+    assert!(brain.stats.flees >= 1, "fuite : {:?}", brain.stats);
+    assert_eq!(sim.shops, 1, "flèches rachetées ensuite : {:?} ; trace : {:?}", brain.stats, sim.trace);
 }
