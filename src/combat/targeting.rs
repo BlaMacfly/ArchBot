@@ -54,7 +54,7 @@ pub fn most_threatening(me: &SelfView, monsters: &[MonsterView], blacklist: &[En
 /// Cible d'un bot autonome : d'abord les monstres qui attaquent le groupe, sinon le plus proche des
 /// éligibles, un écart de niveau coûtant 400 unités par niveau.
 pub fn pick_autonomous(me: &SelfView, monsters: &[MonsterView], cfg: &BotConfig, blacklist: &[EntityId]) -> Option<EntityId> {
-    let score = |m: &MonsterView| me.pos.dist2d(m.pos) + 400.0 * (m.level - me.level).unsigned_abs() as f64 - if m.aggro_party { 5000.0 } else { 0.0 };
+    let score = |m: &MonsterView| me.pos.dist2d(m.pos) + 400.0 * (m.level - me.level).unsigned_abs() as f64 - if m.aggro_party { 5000.0 } else { 0.0 } - if m.quest { 3000.0 } else { 0.0 };
     monsters.iter().filter(|m| eligible(me, m, cfg, blacklist)).min_by(|a, b| score(a).total_cmp(&score(b))).map(|m| m.id)
 }
 

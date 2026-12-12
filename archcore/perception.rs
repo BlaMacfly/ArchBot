@@ -121,6 +121,8 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
         repair_cost,
     };
     let mut out = Perception::new(now, me, terrain);
+    // Monstres dont une quête en cours a encore besoin (le bot les choisit de préférence).
+    let wanted = if cfg.quests { super::quests::wanted_by(ctx, p) } else { Default::default() };
     // Monstres visibles (vivants ou cadavres) à portée de perception, avec leurs agresseurs réels.
     for m in st.monsters.near(pos, cfg.scan_radius).filter(|m| m.is_visible()) {
         let (mut aggro_me, mut aggro_master, mut aggro_party, mut aggro_others) = (false, false, false, false);
@@ -148,6 +150,7 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
             aggro_party,
             aggro_others,
             hit_range: st.monsters.stats_for(m).hit_range as f64,
+            quest: wanted.contains(&m.tid),
         });
     }
     // Joueurs (vrais et bots) à portée ; le maître à toute distance.

@@ -615,3 +615,73 @@ fn archer_sans_fleche_attaque_fuit() {
     assert!(brain.stats.flees >= 1, "fuite : {:?}", brain.stats);
     assert_eq!(sim.shops, 1, "flèches rachetées ensuite : {:?} ; trace : {:?}", brain.stats, sim.trace);
 }
+
+/// Monde aux quêtes : un village (PNJ de quête à 2000 unités), des monstres ordinaires près du bot, et à 20 000 unités
+/// un coin de monstres de quête.
+fn monde_aux_quetes() -> Sim {
+    let mut me = warrior(1, Pos::new(0.0, 0.0, 0.0));
+    me.money = 1000;
+    me.hp_potions = 20;
+    let mut sim = Sim::new(me);
+    sim.scan_radius = Some(4000.0);
+    sim.respawn_secs = Some(15.0);
+    for i in 0..4 {
+        sim.mobs.push(Mob::new(0x5000_0300 + i, Pos::new(1500.0 + 300.0 * i as f32, 0.0, 800.0), 3, 40, 2));
+    }
+    let quest_mobs: Vec<EntityId> = (0..4).map(|i| 0x5000_0600 + i).collect();
+    for (i, id) in quest_mobs.iter().enumerate() {
+        sim.mobs.push(Mob::new(*id, Pos::new(20_000.0 + 300.0 * i as f32, 0.0, 500.0), 3, 40, 2));
+    }
+    let giver = Pos::new(-2000.0, 0.0, 0.0);
+    sim.quest_offer = Some(QuestOffer { id: 77, giver });
+    sim.quest_template = Some(SimQuest { id: 77, need: 5, kills: 0, mobs: quest_mobs, turn_in: giver, area: Pos::new(20_300.0, 0.0, 500.0) });
+    sim
+}
+
+/// Quête : le bot la prend chez le PNJ, va chasser ce qu'elle demande, revient la rendre (récompense), puis reprend
+/// la chasse.
+#[test]
+fn quete_prise_remplie_et_rendue() {
+    let mut sim = monde_aux_quetes();
+    let mut brain = Brain::new(61);
+    sim.run(&mut brain, &cfg(), 900.0, 0.5);
+    assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; trace : {:?}", brain.stats, sim.trace);
+    assert_eq!(brain.stats.quests_taken, 1);
+    assert_eq!(brain.stats.quests_done, 1);
+    assert_eq!(sim.me.money, 1100, "récompense reçue");
+    assert!(sim.quests.is_empty() && sim.quest_offer.is_none());
+    assert!(brain.status_line().contains("1 quête(s) prise(s), 1 rendue(s)"));
+    assert_eq!(sim.blocked_steps, 0);
+}
+
+/// Quête : pas de course de quête avec `Quests = 0`, ni avec `MaxQuests = 0` ; quête refusée par le serveur : une
+/// seule tentative en dix minutes.
+#[test]
+fn quetes_desactivees_ou_refusees() {
+    for (why, c) in [("option désactivée", BotConfig { quests: false, ..cfg() }), ("journal limité à 0", BotConfig { max_quests: 0, ..cfg() })] {
+        let mut sim = monde_aux_quetes();
+        let mut brain = Brain::new(62);
+        sim.run(&mut brain, &c, 300.0, 0.5);
+        assert!(sim.quests.is_empty(), "{why}");
+        assert_eq!(sim.actions.get("quest_accept").copied().unwrap_or(0), 0, "{why}");
+    }
+    let mut sim = monde_aux_quetes();
+    sim.quests_refused = true;
+    let mut brain = Brain::new(63);
+    sim.run(&mut brain, &cfg(), 500.0, 0.5);
+    assert_eq!(sim.actions.get("quest_accept").copied().unwrap_or(0), 1, "une seule tentative : {:?}", sim.actions);
+    assert_eq!(brain.stats.quests_taken, 0);
+}
+
+/// Quête impossible à remplir (monstres absents) : abandonnée au bout de 45 minutes, pas reprise aussitôt.
+#[test]
+fn quete_abandonnee_si_elle_n_avance_pas() {
+    let mut sim = monde_aux_quetes();
+    sim.mobs.retain(|m| !(0x5000_0600..0x5000_0700).contains(&m.id));
+    let mut brain = Brain::new(64);
+    sim.run(&mut brain, &cfg(), 3000.0, 1.0);
+    assert_eq!(brain.stats.quests_taken, 1, "{:?}", brain.stats);
+    assert_eq!(sim.quests_abandoned, 1, "{:?} ; actions : {:?}", brain.stats, sim.actions);
+    assert_eq!(brain.stats.quests_abandoned, 1);
+    assert!(sim.quests.is_empty());
+}

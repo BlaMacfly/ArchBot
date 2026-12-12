@@ -248,6 +248,8 @@ pub struct MonsterView {
     pub aggro_others: bool,
     /// Rayon du corps (ajouté à la portée de l'attaquant).
     pub hit_range: f64,
+    /// Monstre à tuer pour une quête en cours du bot (ou qui laisse un objet qu'elle demande).
+    pub quest: bool,
 }
 
 impl Default for MonsterView {
@@ -265,6 +267,7 @@ impl Default for MonsterView {
             aggro_party: false,
             aggro_others: false,
             hit_range: 100.0,
+            quest: false,
         }
     }
 }
@@ -369,8 +372,29 @@ pub struct Perception<'a> {
     pub merchant: Option<MerchantView>,
     /// Réparateur le plus proche (forgeron… : où l'aborder), à distance de voyage.
     pub repairer: Option<Pos>,
+    /// Quêtes de chasse en cours du bot.
+    pub quests: Vec<QuestView>,
+    /// Quête de chasse que le bot pourrait prendre : la plus proche, chez un PNJ à distance de voyage.
+    pub quest_offer: Option<QuestOffer>,
     /// Itinéraires par un portail vers un terrain de chasse de son niveau, du moins long au plus long.
     pub portal_routes: Vec<PortalRoute>,
+}
+
+/// Quête de chasse en cours : objectifs remplis, PNJ où la rendre (où l'aborder), coin où chasser ce qu'il reste à
+/// tuer (point d'apparition le plus proche d'un monstre demandé).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct QuestView {
+    pub id: u32,
+    pub done: bool,
+    pub turn_in: Option<Pos>,
+    pub area: Option<Pos>,
+}
+
+/// Quête proposée : son numéro et où aborder le PNJ qui la donne.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct QuestOffer {
+    pub id: u32,
+    pub giver: Pos,
 }
 
 /// Itinéraire par un portail : marcher jusqu'au portail de départ (`depart` : où l'aborder), s'y faire téléporter
@@ -416,6 +440,8 @@ impl<'a> Perception<'a> {
             hunting_grounds: Vec::new(),
             merchant: None,
             repairer: None,
+            quests: Vec::new(),
+            quest_offer: None,
             portal_routes: Vec::new(),
         }
     }
@@ -463,6 +489,12 @@ pub enum Action {
     Repair,
     /// Au portail de départ d'un itinéraire : s'y faire téléporter (l'hôte applique portée, prix, race, combat).
     UsePortal { route: u32 },
+    /// Chez le PNJ qui la donne, à portée : prendre la quête.
+    AcceptQuest(u32),
+    /// Chez le PNJ qui la reprend, à portée : rendre la quête (objectifs remplis).
+    CompleteQuest(u32),
+    /// Abandonner la quête.
+    AbandonQuest(u32),
     /// Trace pour le journal de l'hôte (mode debug).
     Note(String),
 }
@@ -488,6 +520,9 @@ impl Action {
             Action::Shop { .. } => "shop",
             Action::Repair => "repair",
             Action::UsePortal { .. } => "portal",
+            Action::AcceptQuest(_) => "quest_accept",
+            Action::CompleteQuest(_) => "quest_complete",
+            Action::AbandonQuest(_) => "quest_abandon",
             Action::Note(_) => "note",
         }
     }

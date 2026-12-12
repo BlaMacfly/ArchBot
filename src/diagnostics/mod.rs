@@ -33,6 +33,10 @@ pub struct Metrics {
     pub shop_visits: u64,
     /// Passages chez un réparateur.
     pub repairs: u64,
+    /// Quêtes prises, rendues, abandonnées.
+    pub quests_taken: u64,
+    pub quests_done: u64,
+    pub quests_abandoned: u64,
     /// Soins lancés sur un allié, renforcements lancés.
     pub ally_heals: u64,
     pub buffs: u64,
@@ -97,8 +101,8 @@ impl Metrics {
         actions.sort();
         lines.push(format!("Actions : {}", if actions.is_empty() { "aucune".to_string() } else { actions.join(", ") }));
         lines.push(format!(
-            "Entrées {}, sorties {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, trajets en portail {}, passages chez le marchand {}, réparations {}, soins d'allié {}, renforcements {}, pensées {}, erreurs {}",
-            self.spawned, self.despawned, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.portal_trips, self.shop_visits, self.repairs, self.ally_heals, self.buffs, self.thoughts, self.errors
+            "Entrées {}, sorties {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, trajets en portail {}, passages chez le marchand {}, réparations {}, quêtes prises {}, rendues {} et abandonnées {}, soins d'allié {}, renforcements {}, pensées {}, erreurs {}",
+            self.spawned, self.despawned, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.portal_trips, self.shop_visits, self.repairs, self.quests_taken, self.quests_done, self.quests_abandoned, self.ally_heals, self.buffs, self.thoughts, self.errors
         ));
         lines.join("\n")
     }

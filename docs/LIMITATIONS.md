@@ -11,9 +11,14 @@
   le plus proche, jusqu'à trois fois `MaxTravelUnits` ; plus loin, ou sans de quoi en payer cent, il ne chasse plus :
   il fuit qui l'attaque et explore. Les flèches et carreaux coûtent 0,1 pièce dans les données ; ArchCore importe ce
   prix arrondi à 0, ils sont donc gratuits pour l'instant (à corriger côté ArchCore). Un objet du sac usé n'est pas réparé (seulement ce qui est porté).
-- **Pas de quêtes, pas de PvP, pas de montures, pas de guildes** pour les bots ; pas de parchemin de retour ni de
-  téléportation hors des portails. Les 3 235 quêtes de Webzen (PNJ et objets du monde, ramassage op 11) sont ignorées : un bot n'en prend
-  aucune, les objets du monde à quêtes ne sont pas des monstres et n'entrent pas dans sa perception.
+- **Quêtes** : un bot autonome ne prend que des quêtes de chasse (monstres à tuer, au plus un objet qu'ils laissent),
+  1 137 des 3 235 quêtes de Webzen sur le serveur de test : ni ramassage sur un objet du monde (op 11), ni objet à
+  trouver ou à porter à un autre PNJ, ni quête qui remet un objet au départ ; une suite de quêtes s'arrête donc à la
+  première étape qui n'est pas de la chasse. Il choisit le PNJ le plus proche (à vol d'oiseau) qui en propose une de
+  son niveau, prend la première récompense au choix, ne lit pas les dialogues et ne suit pas les quêtes à l'écran.
+  Les compagnons n'en prennent pas.
+- **Pas de PvP, pas de montures, pas de guildes** pour les bots ; pas de parchemin de retour ni de téléportation hors
+  des portails.
 - **Titres et Gacha** : un bot ne choisit, n'équipe ni ne poursuit aucun titre (les compteurs d'ArchCore
   avancent seuls, sans objectif accepté rien n'est enregistré) et ne tire jamais au Gacha ; les tickets ou
   objets de Gacha ramassés restent dans son sac. Seules les potions (`potion` du catalogue) sont bues.
@@ -51,7 +56,7 @@
 - Achat d'équipement chez les marchands ; marchands et réparation pour les compagnons.
 - Enchaînement de plusieurs portails, parchemins de retour.
 - Rôles tank / dégâts / soutien actifs, groupes de bots autonomes, purges et résurrection des alliés.
-- Quêtes simples (chasse) et dialogues avec les PNJ.
+- Quêtes de ramassage (objets du monde) et de messager (objet à porter à un autre PNJ).
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
 - Rotation jour/nuit de la population, horaires.
 - Mesures de charge intégrées (CPU du processus, mémoire) dans `/bot stats`.

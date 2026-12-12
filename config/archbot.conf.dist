@@ -187,6 +187,21 @@ ArchBot.AmmoStock = 1000
 
 ArchBot.Portals = 1
 
+#    ArchBot.Quests
+#        1 : un bot autonome prend des quêtes de chasse (monstres à tuer, objets
+#        qu'ils laissent) auprès des PNJ, chasse ce qu'elles demandent, puis va
+#        les rendre. Les quêtes de ramassage sur des objets du monde sont
+#        laissées de côté.
+#        Défaut : 1
+
+ArchBot.Quests = 1
+
+#    ArchBot.MaxQuests
+#        Quêtes de chasse en cours au plus pour un bot (0 à 10).
+#        Défaut : 3
+
+ArchBot.MaxQuests = 3
+
 #    ArchBot.Repairs
 #        1 : un bot autonome dont un objet porté n'a plus que
 #        RepairBelowPercent de sa durabilité va chez le réparateur le plus

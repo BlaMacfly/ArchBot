@@ -81,6 +81,10 @@ pub struct BrainStats {
     pub shop_visits: u32,
     /// Passages chez un réparateur.
     pub repairs: u32,
+    /// Quêtes prises, rendues (récompense reçue), abandonnées.
+    pub quests_taken: u32,
+    pub quests_done: u32,
+    pub quests_abandoned: u32,
     /// Soins lancés sur un allié, renforcements lancés (sur soi ou un allié).
     pub ally_heals: u32,
     pub buffs: u32,
@@ -118,6 +122,14 @@ const PORTAL_REACH: f64 = 1200.0;
 const PORTAL_WAIT: Duration = Duration::from_secs(6);
 /// Un itinéraire par portail est préféré à la marche s'il est au moins aussi court divisé par ce facteur.
 const PORTAL_GAIN: f64 = 1.5;
+/// Entre deux courses de quête (prise ou remise).
+const QUEST_COOLDOWN: Duration = Duration::from_secs(20);
+/// Une quête prise ou rendue sans effet est laissée de côté ce temps-là.
+const QUEST_SKIP: Duration = Duration::from_secs(600);
+/// Une quête qui n'avance pas assez est abandonnée au bout de ce temps.
+const QUEST_GIVE_UP: Duration = Duration::from_secs(45 * 60);
+/// Une quête abandonnée n'est pas reprise avant ce temps.
+const QUEST_SKIP_ABANDONED: Duration = Duration::from_secs(2 * 3600);
 /// Distance au marchand pour commercer (le serveur accepte 600 unités plus sa marge).
 const SHOP_REACH: f64 = 450.0;
 /// Course chez le marchand : durée au plus, puis attente avant la suivante.
@@ -174,6 +186,11 @@ pub struct Brain {
     /// Itinéraire par portail suivi (marche vers le portail de départ), et trajet demandé dont on attend l'arrivée.
     portal: Option<PortalRoute>,
     portal_sent: Option<(Instant, PortalRoute)>,
+    /// Quêtes : prochaine course de quête permise, quêtes laissées de côté (jusqu'à quand), quêtes en cours vues (depuis
+    /// quand, objectifs remplis).
+    next_quest: Option<Instant>,
+    quest_skip: Vec<(u32, Instant)>,
+    quest_seen: Vec<(u32, Instant, bool)>,
     /// Soins et renforcements récents (compétence, cible, jusqu'à quand ne pas les relancer).
     support_tries: Vec<(u32, EntityId, Instant)>,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
@@ -188,11 +205,25 @@ enum Route {
     Portal(PortalRoute),
 }
 
-/// Motif d'une course : marchand (potions, butin) ou réparateur (équipement usé).
+/// Motif d'une course : marchand (potions, butin), réparateur (équipement usé), PNJ qui donne une quête ou qui la
+/// reprend.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Errand {
     Shop,
     Repair,
+    TakeQuest(u32),
+    TurnIn(u32),
+}
+
+impl Errand {
+    /// Raison affichée pendant le trajet.
+    fn reason(self) -> &'static str {
+        match self {
+            Errand::Shop => "shop",
+            Errand::Repair => "repair",
+            Errand::TakeQuest(_) | Errand::TurnIn(_) => "quest",
+        }
+    }
 }
 
 /// Facteur d'exploration au plus (× ExploreRadius).
@@ -236,6 +267,9 @@ impl Brain {
             next_repair: None,
             portal: None,
             portal_sent: None,
+            next_quest: None,
+            quest_skip: Vec::new(),
+            quest_seen: Vec::new(),
             support_tries: Vec::new(),
             progress: None,
             rng: StdRng::seed_from_u64(seed),
@@ -369,7 +403,7 @@ impl Brain {
             Mode::Companion(c) => format!("compagnon de {} ({}, {})", c.master_name, c.stance.name(), match c.order { Order::Follow => "suit".to_string(), Order::Stay(_) => "reste".to_string() }),
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand et {} chez le réparateur{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand et {} chez le réparateur{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -385,6 +419,9 @@ impl Brain {
             if self.errand.is_some() { " (en route)" } else { "" },
             self.stats.ally_heals,
             self.stats.buffs,
+            self.stats.quests_taken,
+            self.stats.quests_done,
+            self.stats.quests_abandoned,
             self.stats.level_ups,
             self.stats.exp_gained
         )
@@ -462,7 +499,17 @@ impl Brain {
             }
         }
 
+        let abandon = self.track_quests(p, cfg);
+
         let threat = targeting::assess(&p.me, &p.monsters);
+
+        // Quête qui n'avance pas : abandonnée, au calme.
+        if let (Some(id), 0) = (abandon, threat.count) {
+            self.quest_skip.push((id, now + QUEST_SKIP_ABANDONED));
+            self.quest_seen.retain(|(q, ..)| *q != id);
+            self.stats.quests_abandoned += 1;
+            out.push(Action::AbandonQuest(id));
+        }
 
         // Fuite.
         if self.state == BotState::Fleeing {
@@ -829,6 +876,15 @@ impl Brain {
                         out.push(Action::Repair);
                         self.stats.repairs += 1;
                     }
+                    Errand::TakeQuest(id) => {
+                        out.push(Action::AcceptQuest(id));
+                        // Prise ou non, la même offre n'est pas relancée tout de suite.
+                        self.quest_skip.push((id, now + QUEST_SKIP));
+                    }
+                    Errand::TurnIn(id) => {
+                        out.push(Action::CompleteQuest(id));
+                        self.quest_skip.push((id, now + QUEST_SKIP));
+                    }
                 }
                 self.end_errand(now);
                 // Retour au terrain de chasse s'il est loin d'ici.
@@ -840,7 +896,12 @@ impl Brain {
                 }
                 self.nav.clear();
                 self.idle_until = Some(now + Duration::from_secs(3));
-                self.enter(BotState::Idle, now, if kind == Errand::Shop { "shopped" } else { "repaired" });
+                self.enter(BotState::Idle, now, match kind {
+                    Errand::Shop => "shopped",
+                    Errand::Repair => "repaired",
+                    Errand::TakeQuest(_) => "quest taken",
+                    Errand::TurnIn(_) => "quest returned",
+                });
                 return;
             }
             if self.errand_since.is_some_and(|t| now.saturating_duration_since(t) > ERRAND_TIMEOUT) {
@@ -907,7 +968,7 @@ impl Brain {
         }
         if let Some(goal) = self.pick_explore_goal(p, cfg) {
             if self.nav.set_goal(p.terrain, p.me.pos, goal, now) {
-                self.enter(BotState::Exploring, now, if self.errand.is_some() { if self.errand_kind == Errand::Shop { "shop" } else { "repair" } } else if self.travel.is_some() { "travel" } else { "explore" });
+                self.enter(BotState::Exploring, now, if self.errand.is_some() { self.errand_kind.reason() } else if self.travel.is_some() { "travel" } else { "explore" });
                 if let NavStep::Move(wp) = self.nav.step(p.terrain, p.me.pos, p.me.dest, now) {
                     out.push(Action::MoveTo(wp));
                 }
@@ -958,6 +1019,13 @@ impl Brain {
                 }
                 return leg;
             }
+        } else if let Some(a) = self.quest_area(p, cfg) {
+            // Ce qu'une quête demande se chasse ailleurs : le bot s'y rend.
+            self.travel = Some(a);
+            self.travel_fails = 0;
+            self.dry = 0;
+            self.stats.relocations += 1;
+            return self.travel_leg(p, a);
         } else if cfg.hunting_grounds && self.dry >= RELOCATE_AFTER {
             // Plus de proie à sa mesure ici (village sûr, bot qui a monté de niveau) : un terrain de son niveau.
             match self.choose_ground(p, cfg) {
@@ -1106,8 +1174,8 @@ impl Brain {
     }
 
     /// Course à faire : réparation d'abord (un objet porté sous `RepairBelowPercent`, de quoi payer, une place dans le
-    /// sac pour l'y ranger le temps de la réparation), sinon marchand (potions ou munitions presque épuisées, sac
-    /// presque plein).
+    /// sac pour l'y ranger le temps de la réparation), puis quête à rendre, marchand (potions ou munitions presque
+    /// épuisées, sac presque plein), enfin quête à prendre (`ArchBot.Quests`, `MaxQuests`).
     fn wants_errand(&self, p: &Perception, cfg: &BotConfig) -> Option<(Pos, Errand)> {
         if self.errand.is_some() || !matches!(self.mode, Mode::Autonomous) {
             return None;
@@ -1120,18 +1188,78 @@ impl Brain {
                 }
             }
         }
-        if !cfg.shopping || self.next_errand.is_some_and(|t| p.now < t) {
+        let quest_ok = cfg.quests && self.next_quest.is_none_or(|t| p.now >= t);
+        let skipped = |id: u32| self.quest_skip.iter().any(|(q, until)| *q == id && p.now < *until);
+        // Quête aux objectifs remplis : la rendre (une place dans le sac pour la récompense).
+        if quest_ok && p.me.free_slots >= 1 {
+            if let Some(q) = p.quests.iter().find(|q| q.done && q.turn_in.is_some() && !skipped(q.id)) {
+                return Some((q.turn_in.unwrap(), Errand::TurnIn(q.id)));
+            }
+        }
+        if cfg.shopping && self.next_errand.is_none_or(|t| p.now >= t) {
+            if let Some(m) = p.merchant {
+                let low = cfg.potion_stock > 0 && p.me.hp_potions <= cfg.potion_stock / 4 && m.potion_price > 0 && p.me.money >= m.potion_price * 5;
+                let full = p.me.free_slots <= 2 && p.me.junk_items >= 3;
+                // Munitions au quart du stock visé (ou épuisées), chez un marchand qui en vend, de quoi en payer cent.
+                let ammo = match (p.me.ammo, m.ammo_price) {
+                    (Some(n), Some(price)) => cfg.ammo_stock > 0 && n <= cfg.ammo_stock / 4 && p.me.money >= price * 100 && p.me.free_slots >= 1,
+                    _ => false,
+                };
+                if low || full || ammo {
+                    return Some((m.pos, Errand::Shop));
+                }
+            }
+        }
+        // Une quête de plus, si le journal du bot en a la place.
+        if quest_ok && (p.quests.len() as u32) < cfg.max_quests {
+            if let Some(o) = p.quest_offer.filter(|o| !skipped(o.id)) {
+                return Some((o.giver, Errand::TakeQuest(o.id)));
+            }
+        }
+        None
+    }
+
+    /// Suivi des quêtes en cours : nouvelles quêtes comptées comme prises, quêtes disparues après avoir été remplies
+    /// comptées comme rendues. Rend une quête à abandonner (en cours depuis `QUEST_GIVE_UP` sans être remplie).
+    fn track_quests(&mut self, p: &Perception, cfg: &BotConfig) -> Option<u32> {
+        let now = p.now;
+        self.quest_skip.retain(|(_, until)| now < *until);
+        for (id, _, done) in &self.quest_seen {
+            if *done && !p.quests.iter().any(|q| q.id == *id) {
+                self.stats.quests_done += 1;
+            }
+        }
+        self.quest_seen.retain(|(id, ..)| p.quests.iter().any(|q| q.id == *id));
+        for q in &p.quests {
+            match self.quest_seen.iter_mut().find(|(id, ..)| *id == q.id) {
+                Some(e) => e.2 = q.done,
+                None => {
+                    if self.errand_kind == Errand::TakeQuest(q.id) || self.quest_skip.iter().any(|(id, _)| *id == q.id) {
+                        self.stats.quests_taken += 1;
+                    }
+                    self.quest_seen.push((q.id, now, q.done));
+                }
+            }
+        }
+        if !cfg.quests || !matches!(self.mode, Mode::Autonomous) {
             return None;
         }
-        let m = p.merchant?;
-        let low = cfg.potion_stock > 0 && p.me.hp_potions <= cfg.potion_stock / 4 && m.potion_price > 0 && p.me.money >= m.potion_price * 5;
-        let full = p.me.free_slots <= 2 && p.me.junk_items >= 3;
-        // Munitions au quart du stock visé (ou épuisées), chez un marchand qui en vend, de quoi en payer cent.
-        let ammo = match (p.me.ammo, m.ammo_price) {
-            (Some(n), Some(price)) => cfg.ammo_stock > 0 && n <= cfg.ammo_stock / 4 && p.me.money >= price * 100 && p.me.free_slots >= 1,
-            _ => false,
-        };
-        (low || full || ammo).then_some((m.pos, Errand::Shop))
+        self.quest_seen.iter().find(|(_, since, done)| !done && now.saturating_duration_since(*since) >= QUEST_GIVE_UP).map(|(id, ..)| *id)
+    }
+
+    /// Coin où chasser pour une quête en cours non remplie, s'il est loin du centre de chasse actuel et pas écarté.
+    fn quest_area(&self, p: &Perception, cfg: &BotConfig) -> Option<Pos> {
+        if !cfg.quests || !matches!(self.mode, Mode::Autonomous) {
+            return None;
+        }
+        let here = cfg.explore_radius.max(1500.0);
+        let center = self.camp.unwrap_or(p.me.pos);
+        p.quests
+            .iter()
+            .filter(|q| !q.done)
+            .filter_map(|q| q.area)
+            .filter(|a| a.dist2d(center) > here * 2.0 && a.dist2d(p.me.pos) <= cfg.max_travel_units && !self.refused.iter().any(|(r, _)| r.dist2d(*a) < here))
+            .min_by(|a, b| a.dist2d(p.me.pos).total_cmp(&b.dist2d(p.me.pos)))
     }
 
     /// Fin d'une course (faite, trop longue ou impossible) : la suivante du même motif attend `ERRAND_COOLDOWN`.
@@ -1140,6 +1268,7 @@ impl Brain {
             match self.errand_kind {
                 Errand::Shop => self.next_errand = Some(now + ERRAND_COOLDOWN),
                 Errand::Repair => self.next_repair = Some(now + ERRAND_COOLDOWN),
+                Errand::TakeQuest(_) | Errand::TurnIn(_) => self.next_quest = Some(now + QUEST_COOLDOWN),
             }
         }
         self.errand = None;

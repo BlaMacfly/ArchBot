@@ -191,6 +191,10 @@ archers créés sans flèches les rachètent (1000 flèches chacun, chez Zion et
 jusqu'à Darryl à 63 000 unités), aucune attaque arrêtée faute de flèche, puis 9 et 12 victoires pour deux d'entre
 eux ; le troisième reprend un portail vers son terrain et tire de nouveau. Flèches à 0 pièce (prix 0,1 arrondi par
 l'import d'ArchCore). 0 erreur ; `sim bots` 16 PASS sur 16.
+Quêtes (`ARCHCORE_TRACE=1`, 20 bots de niveau 2 à 7, 15 min) : 380 PNJ de quête et 1 137 quêtes de chasse à la portée
+des bots recensés ; 21 quêtes prises chez 4 PNJ (Rembrandt, Terran, Bosren, Morien : The Human Village, Hunting Green
+Mold, Worry of Bosren, Bat's Ring), 11 rendues contre leur récompense (dont deux Bat's Ring, où l'objet laissé par les
+monstres est réuni), aucune prise ni remise refusée, aucun abandon ; 0 erreur ; `sim bots` 16 PASS sur 16.
 
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de

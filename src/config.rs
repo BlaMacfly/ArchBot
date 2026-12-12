@@ -59,6 +59,10 @@ pub struct BotConfig {
     /// `ArchBot.Portals` : un bot autonome prend un portail vers un terrain de chasse trop loin à pied, ou impossible à
     /// rejoindre à pied.
     pub portals: bool,
+    /// `ArchBot.Quests` : un bot autonome prend des quêtes de chasse auprès des PNJ, les remplit et va les rendre.
+    pub quests: bool,
+    /// `ArchBot.MaxQuests` : quêtes de chasse en cours au plus.
+    pub max_quests: u32,
     /// `ArchBot.Repairs` : un bot autonome dont l'équipement porté est usé va le faire réparer.
     pub repairs: bool,
     /// `ArchBot.RepairBelowPercent` : durabilité restante (pour cent) d'un objet porté sous laquelle il y va.
@@ -126,6 +130,8 @@ impl Default for BotConfig {
             potion_stock: 20,
             ammo_stock: 1000,
             portals: true,
+            quests: true,
+            max_quests: 3,
             repairs: true,
             repair_below_pct: 20.0,
             heal_allies: true,
@@ -179,6 +185,8 @@ pub const KEYS: &[&str] = &[
     "ArchBot.PotionStock",
     "ArchBot.AmmoStock",
     "ArchBot.Portals",
+    "ArchBot.Quests",
+    "ArchBot.MaxQuests",
     "ArchBot.Repairs",
     "ArchBot.RepairBelowPercent",
     "ArchBot.HealAllies",
@@ -320,6 +328,8 @@ impl BotConfig {
             potion_stock: r.bounded("ArchBot.PotionStock", d.potion_stock, 0, 200),
             ammo_stock: r.bounded("ArchBot.AmmoStock", d.ammo_stock, 0, 20000),
             portals: r.flag("ArchBot.Portals", d.portals),
+            quests: r.flag("ArchBot.Quests", d.quests),
+            max_quests: r.bounded("ArchBot.MaxQuests", d.max_quests, 0, 10),
             repairs: r.flag("ArchBot.Repairs", d.repairs),
             repair_below_pct: r.bounded("ArchBot.RepairBelowPercent", d.repair_below_pct, 1.0, 90.0),
             heal_allies: r.flag("ArchBot.HealAllies", d.heal_allies),

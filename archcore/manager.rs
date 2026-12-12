@@ -7,7 +7,7 @@
 //! `ArchBot.FarTickDivisor`. Une entrée en jeu au plus par `ArchBot.SpawnIntervalMs`.
 
 use super::persistence::{self, BotRow};
-use super::{actions, grounds, lifecycle, merchant, perception, portals, repairs, Shared};
+use super::{actions, grounds, lifecycle, merchant, perception, portals, quests, repairs, Shared};
 use crate::world::{World, WorldState};
 use crate::{info, warn};
 use archbot::population::SpawnPacer;
@@ -44,6 +44,10 @@ pub struct BotEntry {
     pub repairer: Option<archbot::world::Pos>,
     /// Itinéraires par portail vers un terrain de son niveau (refaits avec les terrains de chasse).
     pub portal_routes: Vec<archbot::world::PortalRoute>,
+    /// Quête de chasse proposée au moteur (refaite avec les terrains de chasse).
+    pub quest_offer: Option<archbot::world::QuestOffer>,
+    /// Quêtes prises, rendues et abandonnées déjà comptées.
+    pub quests_seen: (u32, u32, u32),
     /// Départs vers un terrain de chasse déjà annoncés au journal, passages chez le marchand déjà comptés.
     pub relocations_seen: u32,
     pub shops_seen: u32,
@@ -76,6 +80,8 @@ pub struct Manager {
     repairers: Option<repairs::Repairers>,
     /// Trajets en portail utilisables par les bots, recensés au premier tour.
     portals: Option<portals::PortalNet>,
+    /// Quêtes de chasse et PNJ de quête, recensés au premier tour.
+    quests: Option<quests::QuestBoard>,
 }
 
 impl Manager {
@@ -96,6 +102,7 @@ impl Manager {
             merchants: None,
             repairers: None,
             portals: None,
+            quests: None,
         }
     }
 
@@ -138,7 +145,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, portal_routes: Vec::new(), relocations_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, portal_routes: Vec::new(), quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -278,6 +285,11 @@ impl Manager {
             info!("[archbot] {} trajet(s) en portail utilisables", n.edges.len());
             self.portals = Some(n);
         }
+        if self.cfg.quests && self.quests.is_none() {
+            let b = quests::QuestBoard::build(&world.ctx, st);
+            info!("[archbot] {} PNJ de quête, {} quête(s) de chasse à la portée des bots", b.givers.len(), b.suitable.len());
+            self.quests = Some(b);
+        }
         let mut thought = 0usize;
         for (i, sid) in sids.into_iter().enumerate() {
             if (i as u64) % slices != my_slice {
@@ -299,6 +311,7 @@ impl Manager {
                         (Some(n), Some(g)) => n.routes(&world.ctx, g, pl.ch.level, self.cfg.target_level_below, self.cfg.target_level_above, pl.factors.ftype[0] as i64, perception::to_pos(pl.ch.pos())),
                         _ => Vec::new(),
                     };
+                    e.quest_offer = self.quests.as_ref().and_then(|b| b.offer(&world.ctx, pl, self.cfg.max_travel_units, self.cfg.target_level_below, self.cfg.target_level_above));
                     e.grounds_for = Some((pl.ch.level, now));
                 }
             }
@@ -309,6 +322,10 @@ impl Manager {
                     p.merchant = self.bots.get(&sid).and_then(|e| e.merchant);
                     p.repairer = self.bots.get(&sid).and_then(|e| e.repairer);
                     p.portal_routes = self.bots.get(&sid).map(|e| e.portal_routes.clone()).unwrap_or_default();
+                    p.quest_offer = self.bots.get(&sid).and_then(|e| e.quest_offer);
+                    if let (Some(b), Some(pl)) = (&self.quests, st.players.get(&sid)) {
+                        p.quests = b.views(&world.ctx, pl);
+                    }
                 }
                 if !p.real_player_near && self.cfg.far_tick_divisor > 1 && (self.tick / slices) % self.cfg.far_tick_divisor as u64 != 0 {
                     continue;
@@ -341,6 +358,13 @@ impl Manager {
                 if s.repairs > e.repairs_seen {
                     self.metrics.repairs += (s.repairs - e.repairs_seen) as u64;
                     e.repairs_seen = s.repairs;
+                }
+                let q = (s.quests_taken, s.quests_done, s.quests_abandoned);
+                if q != e.quests_seen {
+                    self.metrics.quests_taken += q.0.saturating_sub(e.quests_seen.0) as u64;
+                    self.metrics.quests_done += q.1.saturating_sub(e.quests_seen.1) as u64;
+                    self.metrics.quests_abandoned += q.2.saturating_sub(e.quests_seen.2) as u64;
+                    e.quests_seen = q;
                 }
                 if s.portal_trips > e.portal_trips_seen {
                     self.metrics.portal_trips += (s.portal_trips - e.portal_trips_seen) as u64;

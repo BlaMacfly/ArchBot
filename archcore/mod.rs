@@ -28,6 +28,7 @@ pub mod merchant;
 pub mod repairs;
 pub mod perception;
 pub mod portals;
+pub mod quests;
 pub mod persistence;
 pub mod settings;
 

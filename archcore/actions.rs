@@ -101,6 +101,9 @@ pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Actio
         }
         Action::Repair => super::repairs::repair_worn(world, st, sid).await?,
         Action::UsePortal { route } => super::portals::use_portal(world, st, sid, route).await?,
+        Action::AcceptQuest(tid) => super::quests::act(world, st, sid, tid, super::quests::Step::Accept).await?,
+        Action::CompleteQuest(tid) => super::quests::act(world, st, sid, tid, super::quests::Step::Complete).await?,
+        Action::AbandonQuest(tid) => super::quests::act(world, st, sid, tid, super::quests::Step::Abandon).await?,
         Action::Shop { hp_potions, mp_potions, ammo } => super::merchant::shop(world, st, sid, hp_potions, mp_potions, ammo).await?,
         Action::Note(text) => {
             if let Some(p) = st.players.get(&sid) {

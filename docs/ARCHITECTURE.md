@@ -76,6 +76,7 @@ Priorités d'un tour, de la plus haute à la plus basse :
 | portail | autonome, au calme : terrain choisi par un itinéraire par portail (voir plus bas) → marche jusqu'au portail de départ ; à 1200 unités, arrêt puis `Action::UsePortal` ; à l'arrivée (4000 unités du point d'arrivée au plus), voyage à pied vers le terrain ; sans arrivée après 6 s, ou portail injoignable trois fois, terrain écarté dix minutes |
 | réparateur | autonome, au calme, avant le marchand : un objet porté sous `RepairBelowPercent` de sa durabilité, de quoi payer la réparation (sans la taxe) et une place dans le sac → course chez le réparateur proposé par l'hôte, comme chez le marchand ; à 450 unités, `Action::Repair` ; 5 min entre deux courses de réparation (délai propre, distinct de celui du marchand) |
 | marchand | autonome, au calme : potions de vie au quart de `PotionStock` ou moins (et de quoi en racheter cinq), munitions de son arme au quart de `AmmoStock` ou moins (marchand qui en vend, de quoi en payer cent, une place dans le sac), ou sac presque plein (2 places au plus) d'au moins 3 objets sans usage → course chez le marchand proposé par l'hôte : plus de nouvelle proie (riposte seulement), trajet par étapes comme un voyage ; à 450 unités, `Action::Shop` (vente, puis achat des potions et des munitions par l'hôte), retour au terrain de chasse ; 10 min au plus, 5 min entre deux courses, abandon après trois étapes manquées |
+| quête | autonome, au calme : quête de chasse remplie (et une place dans le sac) → course chez le PNJ le plus proche qui la reprend, avant le marchand ; moins de `MaxQuests` quêtes en cours → après le marchand, course chez le PNJ qui en propose une ; à 450 unités, `Action::AcceptQuest` / `Action::CompleteQuest` ; 20 s entre deux courses de quête, une quête prise ou rendue sans effet laissée de côté dix minutes ; quête non remplie depuis 45 min → `Action::AbandonQuest` (pas reprise avant deux heures). Les monstres qu'une quête demande passent devant les autres (−3000 au score) ; s'il n'y en a pas par ici, voyage vers le point d'apparition le plus proche de l'un d'eux |
 | repos | PV < `RestHpPercent` sans agresseur : immobile jusqu'à `RestUntilPercent` (régénération du serveur) |
 | mode | compagnon : suivi en formation (arc derrière le maître), `Stay` ; autonome : exploration |
 
@@ -133,6 +134,17 @@ porte de nouveau (la dague suit la rapière).
 l'arme tenue en use (règle `Rules.Ammunition` d'ArchCore). Le marchand proposé est alors, s'il y en a un à portée de
 voyage, le plus proche qui en vend aussi (`MerchantView::ammo_price`), jusqu'à trois fois `MaxTravelUnits` quand le
 bot n'en a plus ; sans munition, le bot n'engage plus de proie et fuit qui l'attaque, vers ce marchand.
+
+**Quêtes** (`ArchBot.Quests`, `archcore/quests.rs`). L'adaptateur recense au premier tour les PNJ de quête (fonction
+27, `QuestGroupID`, un point où les aborder) et les quêtes qu'un bot sait remplir : chasse seulement (monstres à tuer,
+au plus un objet qu'ils laissent), sans ramassage sur un objet du monde, sans objet remis au départ, chaque monstre
+demandé présent dans les points d'apparition. Il propose à chaque bot autonome (`Perception::quest_offer`, refait avec
+les terrains de chasse) la quête du PNJ le plus proche (`MaxTravelUnits` au plus) qu'il peut prendre (niveau, race,
+classe, quête précédente, journal), dont les monstres apparaissent à 30 000 unités du PNJ au plus et sont de sa
+fenêtre de niveau. `Perception::quests` donne ses quêtes de chasse en cours : remplies ou non, PNJ le plus proche qui
+les reprend, coin le plus proche où chasser ce qu'il reste ; `MonsterView::quest` marque les monstres qu'elles
+demandent encore. Prise, remise (première récompense au choix) et abandon rejouent les paquets du client
+(AGPMEVENTQUEST op 0, puis AGPMQUEST op 0, 2 ou 6) : tous les contrôles restent ceux de `world/quests.rs`.
 
 **Marchands** (`ArchBot.Shopping`, `archcore/merchant.rs`). L'adaptateur recense au premier tour les PNJ dont la
 boutique vend une potion de vie (au prix en or seul) et un point praticable où les aborder ; il propose à chaque bot

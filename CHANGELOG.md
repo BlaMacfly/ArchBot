@@ -1,5 +1,26 @@
 # Journal des versions
 
+## Non publié — 2026-12-12 (quêtes)
+
+- **Quêtes de chasse** (`ArchBot.Quests`, `ArchBot.MaxQuests` = 3) : un bot autonome prend chez le PNJ le plus proche
+  une quête de son niveau qui ne demande que de la chasse (monstres à tuer, objet qu'ils laissent), chasse de
+  préférence les monstres qu'elle demande (et va vers leur point d'apparition le plus proche s'il n'y en a pas
+  autour), puis la rend au PNJ qui la reprend contre sa récompense. Une quête qui n'avance pas en 45 min est
+  abandonnée ; une prise ou une remise sans effet n'est pas retentée avant dix minutes.
+- Adaptateur `archcore/quests.rs` : PNJ de quête et quêtes de chasse recensés (ramassage, objet remis au départ ou à
+  trouver ailleurs écartés), passage par les paquets du client (0x3E op 0, puis 0x13 op 0, 2 ou 6) ; niveau, race,
+  classe, quête précédente, journal, portée, objectifs et place dans le sac restent contrôlés par le serveur.
+- Quêtes prises, rendues et abandonnées comptées dans `/bot stats` et le statut d'un bot.
+- Vérifié : ArchBot 71 tests (3 scénarios de plus), ArchCore patché 422 tests (1 de l'adaptateur), `sim bots` 16/16 ;
+  20 bots sur le serveur de test pendant 15 min : 21 quêtes prises, 11 rendues, aucun refus, 0 erreur. Patch
+  d'ArchCore inchangé.
+
+EN — Hunting quests: an autonomous bot takes, from the nearest NPC, a quest of its level that only asks for hunting
+(monsters to kill, items they drop), hunts those monsters first, then returns the quest for its reward; a quest that
+does not progress in 45 minutes is abandoned (`ArchBot.Quests`, `ArchBot.MaxQuests` = 3). 71 engine tests, 422
+patched ArchCore tests, `sim bots` 16/16, live run with 20 bots for 15 minutes (21 quests taken, 11 returned, no
+error).
+
 ## Non publié — 2026-12-12 (munitions)
 
 - **Munitions** (`ArchBot.AmmoStock`, 1000) : un bot à l'arc ou à l'arbalète compte ses flèches ou carreaux ; au quart

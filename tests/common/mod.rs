@@ -132,6 +132,14 @@ pub struct Sim {
     pub portal_routes: Vec<PortalRoute>,
     pub portal_trips: u32,
     pub portals_broken: bool,
+    /// Quête proposée (prise à 650 unités du PNJ), modèle de la quête remise à la prise, quêtes en cours, rendues
+    /// (100 pièces chacune), abandonnées ; quêtes refusées à la prise.
+    pub quest_offer: Option<QuestOffer>,
+    pub quest_template: Option<SimQuest>,
+    pub quests: Vec<SimQuest>,
+    pub quests_done: u32,
+    pub quests_abandoned: u32,
+    pub quests_refused: bool,
 }
 
 impl Sim {
@@ -180,6 +188,12 @@ impl Sim {
             no_ammo_refusals: 0,
             portal_trips: 0,
             portals_broken: false,
+            quest_offer: None,
+            quest_template: None,
+            quests: Vec::new(),
+            quests_done: 0,
+            quests_abandoned: 0,
+            quests_refused: false,
         }
     }
 
@@ -215,6 +229,7 @@ impl Sim {
                 aggro_party: false,
                 aggro_others: m.aggro.iter().any(|a| *a != self.me.id && Some(*a) != master),
                 hit_range: m.hit_range,
+                quest: false,
             });
         }
         for i in &self.items {
@@ -229,6 +244,11 @@ impl Sim {
         p.merchant = self.merchant;
         p.repairer = self.repairer;
         p.portal_routes = self.portal_routes.clone();
+        p.quests = self.quests.iter().map(|q| QuestView { id: q.id, done: q.kills >= q.need, turn_in: Some(q.turn_in), area: Some(q.area) }).collect();
+        p.quest_offer = self.quest_offer;
+        for m in p.monsters.iter_mut() {
+            m.quest = self.quests.iter().any(|q| q.kills < q.need && q.mobs.contains(&m.id));
+        }
         p
     }
 
@@ -343,6 +363,27 @@ impl Sim {
                     self.casts += 1;
                     self.cast_support(*skill, *target);
                 }
+                Action::AcceptQuest(id) => {
+                    if let (Some(o), Some(t)) = (self.quest_offer, self.quest_template.clone()) {
+                        if o.id == *id && o.giver.dist2d(self.me.pos) <= 650.0 && !self.quests_refused {
+                            self.quests.push(t);
+                            self.quest_offer = None;
+                        }
+                    }
+                }
+                Action::CompleteQuest(id) => {
+                    if let Some(i) = self.quests.iter().position(|q| q.id == *id && q.kills >= q.need && q.turn_in.dist2d(self.me.pos) <= 650.0) {
+                        self.quests.remove(i);
+                        self.quests_done += 1;
+                        self.me.money += 100;
+                    }
+                }
+                Action::AbandonQuest(id) => {
+                    if let Some(i) = self.quests.iter().position(|q| q.id == *id) {
+                        self.quests.remove(i);
+                        self.quests_abandoned += 1;
+                    }
+                }
                 Action::UsePortal { route } => {
                     if let Some(r) = self.portal_routes.iter().find(|r| r.id == *route).copied() {
                         if !self.portals_broken && r.depart.dist2d(self.me.pos) <= 1600.0 && self.me.money >= r.fee && self.t - self.last_combat >= 10.0 {
@@ -435,6 +476,9 @@ impl Sim {
                             m.aggro.push(me_id);
                         }
                         if m.hp <= 0 {
+                            for q in self.quests.iter_mut().filter(|q| q.mobs.contains(&m.id) && q.kills < q.need) {
+                                q.kills += 1;
+                            }
                             m.hp = 0;
                             m.alive = false;
                             m.aggro.clear();
@@ -536,4 +580,15 @@ impl Sim {
 
 pub fn warrior(id: u32, pos: Pos) -> SelfView {
     SelfView { id, name: format!("Bot{id}"), pos, home: pos, hp: 120, hp_max: 120, mp: 32, mp_max: 32, level: 3, class: ClassKind::Melee, attack_range: 80.0, run_speed: 1200.0, ..Default::default() }
+}
+
+/// Quête du monde simulé : tuer `need` monstres parmi `mobs`, rendue au PNJ en `turn_in`, monstres vers `area`.
+#[derive(Clone, Debug, Default)]
+pub struct SimQuest {
+    pub id: u32,
+    pub need: u32,
+    pub kills: u32,
+    pub mobs: Vec<EntityId>,
+    pub turn_in: Pos,
+    pub area: Pos,
 }
