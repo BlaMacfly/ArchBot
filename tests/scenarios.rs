@@ -634,7 +634,7 @@ fn monde_aux_quetes() -> Sim {
     }
     let giver = Pos::new(-2000.0, 0.0, 0.0);
     sim.quest_offer = Some(QuestOffer { id: 77, giver });
-    sim.quest_template = Some(SimQuest { id: 77, need: 5, kills: 0, mobs: quest_mobs, turn_in: giver, area: Pos::new(20_300.0, 0.0, 500.0) });
+    sim.quest_template = Some(SimQuest { id: 77, need: 5, mobs: quest_mobs, turn_in: giver, area: Pos::new(20_300.0, 0.0, 500.0), ..Default::default() });
     sim
 }
 
@@ -694,7 +694,7 @@ fn quete_de_messager_portee_a_un_autre_pnj() {
     let giver = Pos::new(-2000.0, 0.0, 0.0);
     let other = Pos::new(-2000.0, 0.0, 6000.0);
     sim.quest_offer = Some(QuestOffer { id: 3, giver });
-    sim.quest_template = Some(SimQuest { id: 3, need: 0, kills: 0, mobs: Vec::new(), turn_in: other, area: other });
+    sim.quest_template = Some(SimQuest { id: 3, turn_in: other, area: other, ..Default::default() });
     let mut brain = Brain::new(65);
     sim.run(&mut brain, &cfg(), 300.0, 0.5);
     assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; actions : {:?}", brain.stats, sim.actions);
@@ -712,4 +712,35 @@ fn quete_de_debut_de_suite_pour_un_bot_avance() {
     sim.run(&mut brain, &cfg(), 900.0, 0.5);
     assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; trace : {:?}", brain.stats, sim.trace);
     assert!(sim.mobs.iter().filter(|m| (0x5000_0300..0x5000_0400).contains(&m.id)).all(|m| m.alive), "monstres ordinaires trop faibles ignorés");
+}
+
+/// Quête de ramassage : trois objets à prendre sur un objet du monde à 9000 unités, cinq secondes chacun, puis la
+/// quête est rendue.
+#[test]
+fn quete_de_ramassage_sur_un_objet_du_monde() {
+    let mut sim = monde_aux_quetes();
+    let giver = Pos::new(-2000.0, 0.0, 0.0);
+    let object = Pos::new(-2000.0, 0.0, -9000.0);
+    sim.quest_offer = Some(QuestOffer { id: 9, giver });
+    sim.quest_template = Some(SimQuest { id: 9, gather_need: 3, gather_at: object, turn_in: giver, ..Default::default() });
+    let mut brain = Brain::new(67);
+    sim.run(&mut brain, &cfg(), 400.0, 0.5);
+    assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; actions : {:?}", brain.stats, sim.actions);
+    assert_eq!(brain.stats.quest_gathers, 3, "un ramassage par objet");
+    assert_eq!(sim.actions.get("quest_gather").copied(), Some(3));
+    assert!(brain.status_line().contains("3 ramassage(s) de quête"));
+}
+
+/// Ramassage refusé par le serveur (objet introuvable) : douze essais, puis l'objet est laissé de côté.
+#[test]
+fn ramassage_sans_effet_laisse_de_cote() {
+    let mut sim = monde_aux_quetes();
+    let giver = Pos::new(-2000.0, 0.0, 0.0);
+    sim.quest_offer = Some(QuestOffer { id: 9, giver });
+    sim.quest_template = Some(SimQuest { id: 9, gather_need: 3, gather_at: Pos::new(-2000.0, 0.0, -9000.0), turn_in: giver, ..Default::default() });
+    sim.gather_broken = true;
+    let mut brain = Brain::new(68);
+    sim.run(&mut brain, &cfg(), 300.0, 0.5);
+    assert_eq!(sim.actions.get("quest_gather").copied(), Some(12), "{:?}", sim.actions);
+    assert!(brain.stats.kills > 0, "il chasse de nouveau");
 }

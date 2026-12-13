@@ -287,7 +287,7 @@ impl Manager {
         }
         if self.cfg.quests && self.quests.is_none() {
             let b = quests::QuestBoard::build(&world.ctx, st);
-            info!("[archbot] {} PNJ de quête, {} quête(s) de chasse ou de messager à la portée des bots", b.givers.len(), b.suitable.len());
+            info!("[archbot] {} PNJ de quête, {} quête(s) à la portée des bots, {} objet(s) du monde où ramasser", b.givers.len(), b.suitable.len(), b.objects.len());
             self.quests = Some(b);
         }
         let mut thought = 0usize;

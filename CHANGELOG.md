@@ -1,5 +1,23 @@
 # Journal des versions
 
+## Non publié — 2026-12-13 (quêtes de ramassage)
+
+- **Ramassage sur les objets du monde** : un bot prend aussi les quêtes qui demandent de ramasser un objet sur un objet
+  du monde ; il y va (après le marchand, avant une nouvelle quête), reste 5 s sur place comme la barre du client, prend
+  un exemplaire par passage, puis rend la quête. Douze ramassages sans résultat en dix minutes : l'objet est laissé de
+  côté dix minutes. 2 462 quêtes à sa portée au lieu de 1 882 (environ 1 380 en tenant compte des suites, au lieu de
+  670).
+- Adaptateur : objets du monde à quêtes recensés (609, un point où les aborder), op 11 rejouée sur le plus proche à
+  portée ; une quête n'est proposée que si un PNJ la reprend à `MaxTravelUnits` au plus. Ramassages comptés dans le
+  statut d'un bot et parmi les actions de `/bot stats`.
+- Vérifié : ArchBot 76 tests (2 scénarios de plus), ArchCore patché 422 tests, `sim bots` 16/16 ; 20 bots pendant 15
+  min : 58 quêtes prises, 46 rendues, 4 ramassages, aucun refus, 0 erreur. Patch d'ArchCore inchangé.
+
+EN — Gathering quests: bots also take quests that ask for an item gathered on a world object; they walk there, stay
+5 seconds like the client's bar, take one item per visit, then return the quest. 2,462 quests within reach instead of
+1,882. 76 engine tests, 422 patched ArchCore tests, `sim bots` 16/16, live run with 20 bots for 15 minutes: 58 quests
+taken, 46 returned, 4 gathers, no error.
+
 ## Non publié — 2026-12-13 (quêtes de messager)
 
 - **Quêtes de messager** : un bot prend aussi les quêtes sans rien à tuer ni à réunir, sinon l'objet remis au départ,

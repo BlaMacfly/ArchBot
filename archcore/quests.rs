@@ -1,14 +1,17 @@
-//! Quêtes de chasse : celles qu'un bot sait remplir, les PNJ qui les donnent et les reprennent, et le passage chez eux.
+//! Quêtes : celles qu'un bot sait remplir, les PNJ qui les donnent et les reprennent, le passage chez eux et le
+//! ramassage sur les objets du monde.
 //!
-//! Une quête convient à un bot si elle ne demande que de tuer des monstres (`Complete_Monster`) et, au plus, de
-//! rapporter un objet qu'ils laissent (`DropItem`), chaque monstre demandé apparaissant quelque part ; ou si c'est une
-//! quête de messager : rien à tuer ni à réunir, sinon l'objet remis au départ (`Quest_TransItem`), à rendre au PNJ qui
-//! la reprend. Pas de ramassage sur des objets du monde, pas d'objet à trouver ailleurs. Le passage rejoue les
-//! paquets du client : fenêtre des quêtes du PNJ (AGPMEVENTQUEST op 0), puis prise (AGPMQUEST op 0), remise (op 2,
-//! première récompense au choix s'il y en a) ou abandon (op 6). Niveau, race, classe, quête précédente, journal,
-//! portée du PNJ, objectifs et place dans le sac restent ceux de `world/quests.rs`.
+//! Une quête convient à un bot si tout ce qu'elle demande est à sa portée : monstres à tuer (`Complete_Monster`,
+//! chacun présent dans les points d'apparition), objets à ramasser sur un objet du monde (`Object` / `ObjectItem`,
+//! chaque objet du monde connu et abordable), et l'objet à rapporter (`Complete_Item`), s'il y en a un, laissé par un
+//! monstre demandé (`DropItem`), ramassé, ou remis au départ (`Quest_TransItem`) ; rien de tout cela pour une quête de
+//! messager. Pas d'objet à acheter ou à trouver ailleurs. Le passage rejoue les paquets du client : fenêtre des quêtes
+//! du PNJ (AGPMEVENTQUEST op 0), puis prise (AGPMQUEST op 0), remise (op 2, première récompense au choix s'il y en a)
+//! ou abandon (op 6) ; le ramassage, l'op 11 sur l'objet du monde (au bout de la barre de 5 s du client, que le bot
+//! attend sur place). Niveau, race, classe, quête précédente, journal, portées, objectifs et place dans le sac restent
+//! ceux de `world/quests.rs`.
 
-use super::merchant::approach;
+use super::merchant::{approach, approach_at};
 use super::perception::to_pos;
 use crate::info;
 use crate::world::npcs::event_function;
@@ -19,7 +22,8 @@ use archcore_net::schema::{self, mini};
 use archcore_net::{build_mini, build_packet, decode_packet, Fields};
 use std::collections::{HashMap, HashSet};
 
-/// Distance au plus entre le PNJ qui donne une quête et un point d'apparition de chaque monstre demandé.
+/// Distance au plus entre le PNJ qui donne une quête et un point d'apparition de chaque monstre demandé, ou chaque
+/// objet du monde où ramasser.
 const QUEST_AREA: f64 = 30_000.0;
 
 /// Un PNJ qui donne et reprend des quêtes : où l'aborder, son groupe de quêtes.
@@ -34,7 +38,9 @@ pub struct QuestBoard {
     pub givers: Vec<Giver>,
     /// Points d'apparition (position, niveau) par modèle de monstre.
     pub spawns: HashMap<u32, Vec<(Pos, i32)>>,
-    /// Quêtes de chasse qu'un bot sait remplir.
+    /// Objets du monde à quêtes : où les aborder.
+    pub objects: HashMap<u32, Pos>,
+    /// Quêtes qu'un bot sait remplir.
     pub suitable: HashSet<u32>,
 }
 
@@ -56,25 +62,22 @@ pub fn wanted_monsters(t: &QuestTemplate, a: &q::ActiveQuest, held: impl Fn(u32)
     out
 }
 
+/// Objets du monde où une quête a encore quelque chose à ramasser : (rang, objet du monde).
+pub fn wanted_objects(t: &QuestTemplate, held: impl Fn(u32) -> i64) -> Vec<(usize, u32)> {
+    t.gathers.iter().enumerate().filter_map(|(r, g)| g.filter(|g| held(g.item) < g.count).map(|g| (r, g.object))).collect()
+}
+
 /// Exemplaires de l'objet `tid` dans le sac.
 fn held(p: &Player, tid: u32) -> i64 {
     p.inventory.items.values().filter(|i| i.tid == tid).map(|i| i.count).sum()
 }
 
-/// La quête ne demande que de la chasse (voir l'en-tête).
-pub fn hunting_only(t: &QuestTemplate) -> bool {
-    let hunts = t.hunts.iter().any(|h| h.is_some());
-    let gathers = t.gathers.iter().any(|g| g.is_some());
-    let item_ok = t.item.is_none_or(|(item, _)| t.drops.iter().any(|d| d.item == item));
-    hunts && !gathers && item_ok && t.trans_item.is_none()
-}
-
-/// Quête de messager : rien à tuer ni à ramasser ; objet à rendre, s'il y en a un, remis à la prise (au moins autant).
-pub fn messenger(t: &QuestTemplate) -> bool {
-    let hunts = t.hunts.iter().any(|h| h.is_some());
-    let gathers = t.gathers.iter().any(|g| g.is_some());
-    let item_ok = t.item.is_none_or(|(item, n)| t.trans_item.is_some_and(|(given, m)| given == item && m >= n));
-    !hunts && !gathers && t.drops.is_empty() && item_ok
+/// L'objet à rapporter, s'il y en a un, vient de la quête elle-même : laissé par un monstre demandé, ramassé sur un
+/// objet du monde, ou remis au départ (au moins autant). Monstres et objets du monde sont vérifiés à part.
+pub fn doable(t: &QuestTemplate) -> bool {
+    t.item.is_none_or(|(item, n)| {
+        t.drops.iter().any(|d| d.item == item) || t.gathers.iter().flatten().any(|g| g.item == item) || t.trans_item.is_some_and(|(given, m)| given == item && m >= n)
+    })
 }
 
 impl QuestBoard {
@@ -84,6 +87,7 @@ impl QuestBoard {
             spawns.entry(m.tid).or_default().push((to_pos(m.home), m.level as i32));
         }
         let mut givers = Vec::new();
+        let mut objects: HashMap<u32, Pos> = HashMap::new();
         let mut suitable = HashSet::new();
         for npc in &ctx.npcs.npcs {
             let Some(ev) = npc.events.iter().find(|e| e.function == event_function::QUEST) else { continue };
@@ -91,15 +95,28 @@ impl QuestBoard {
             let Some((give, _)) = ctx.quests.group(group) else { continue };
             let Some(pos) = approach(ctx, npc) else { continue };
             for tid in give {
-                if let Some(t) = ctx.quests.get(*tid).filter(|t| hunting_only(t) || messenger(t)) {
-                    if t.hunts.iter().flatten().all(|h| spawns.contains_key(&h.monster)) {
-                        suitable.insert(*tid);
+                let Some(t) = ctx.quests.get(*tid).filter(|t| doable(t)) else { continue };
+                if !t.hunts.iter().flatten().all(|h| spawns.contains_key(&h.monster)) {
+                    continue;
+                }
+                let mut reachable = true;
+                for g in t.gathers.iter().flatten() {
+                    if !objects.contains_key(&g.object) {
+                        match ctx.quests.object(g.object).and_then(|(_, at)| approach_at(ctx, at)) {
+                            Some(at) => {
+                                objects.insert(g.object, at);
+                            }
+                            None => reachable = false,
+                        }
                     }
+                }
+                if reachable {
+                    suitable.insert(*tid);
                 }
             }
             givers.push(Giver { pos, group });
         }
-        QuestBoard { givers, spawns, suitable }
+        QuestBoard { givers, spawns, objects, suitable }
     }
 
     /// Point d'apparition du monstre `tid` le plus proche de `from`.
@@ -107,10 +124,20 @@ impl QuestBoard {
         self.spawns.get(&tid)?.iter().copied().min_by(|a, b| a.0.dist2d(from).total_cmp(&b.0.dist2d(from)))
     }
 
-    /// Quêtes de chasse en cours du personnage : objectifs remplis, PNJ le plus proche qui la reprend, coin le plus
-    /// proche où chasser ce qu'il reste.
+    /// Où aborder le PNJ le plus proche de `from` qui reprend la quête `tid`.
+    fn turn_in(&self, ctx: &WorldCtx, tid: u32, from: Pos) -> Option<Pos> {
+        self.givers
+            .iter()
+            .filter(|g| ctx.quests.group(g.group).is_some_and(|(_, confirm)| confirm.contains(&tid)))
+            .map(|g| g.pos)
+            .min_by(|x, y| x.dist2d(from).total_cmp(&y.dist2d(from)))
+    }
+
+    /// Quêtes en cours du personnage qu'un bot sait remplir : objectifs remplis, PNJ le plus proche qui la reprend,
+    /// coin le plus proche où chasser ce qu'il reste, objet du monde le plus proche où ramasser ce qu'il reste.
     pub fn views(&self, ctx: &WorldCtx, p: &Player) -> Vec<QuestView> {
         let from = to_pos(p.ch.pos());
+        let nearest = |v: Vec<Pos>| v.into_iter().min_by(|x, y| x.dist2d(from).total_cmp(&y.dist2d(from)));
         p.quests
             .active
             .iter()
@@ -118,27 +145,18 @@ impl QuestBoard {
             .filter_map(|a| {
                 let t = ctx.quests.get(a.tid)?;
                 let done = t.objectives_met(a, |i| held(p, i));
-                let turn_in = self
-                    .givers
-                    .iter()
-                    .filter(|g| ctx.quests.group(g.group).is_some_and(|(_, confirm)| confirm.contains(&a.tid)))
-                    .map(|g| g.pos)
-                    .min_by(|x, y| x.dist2d(from).total_cmp(&y.dist2d(from)));
-                let area = wanted_monsters(t, a, |i| held(p, i))
-                    .into_iter()
-                    .filter_map(|m| self.nearest_spawn(m, from))
-                    .map(|(pos, _)| pos)
-                    .min_by(|x, y| x.dist2d(from).total_cmp(&y.dist2d(from)));
-                Some(QuestView { id: a.tid, done, turn_in, area })
+                let area = nearest(wanted_monsters(t, a, |i| held(p, i)).into_iter().filter_map(|m| self.nearest_spawn(m, from)).map(|(pos, _)| pos).collect());
+                let gather = nearest(wanted_objects(t, |i| held(p, i)).into_iter().filter_map(|(_, o)| self.objects.get(&o).copied()).collect());
+                Some(QuestView { id: a.tid, done, turn_in: self.turn_in(ctx, a.tid, from), area, gather })
             })
             .collect()
     }
 
     /// Quête à proposer au personnage : chez le PNJ le plus proche (à `max` unités au plus) qui en donne une qu'il peut
-    /// prendre ; pour une quête de chasse, chaque monstre apparaît à `QUEST_AREA` au plus du PNJ et n'a pas plus de
-    /// `above` niveaux de plus que lui (plus faible, il compte : début d'une suite de quêtes) ; pour une quête de
-    /// messager, un PNJ qui la reprend est à `max` au plus de celui qui la donne. À ce PNJ, la quête la plus proche à
-    /// remplir (messager d'abord).
+    /// prendre, qu'un PNJ reprend à `max` au plus de lui ; chaque monstre demandé apparaît à `QUEST_AREA` au plus du
+    /// PNJ et n'a pas plus de `above` niveaux de plus que le personnage (plus faible, il compte : début d'une suite de
+    /// quêtes) ; chaque objet du monde où ramasser est à `QUEST_AREA` au plus du PNJ. À ce PNJ, la quête dont le plus
+    /// lointain de ces points est le plus proche.
     pub fn offer(&self, ctx: &WorldCtx, p: &Player, max: f64, above: i32) -> Option<QuestOffer> {
         let from = to_pos(p.ch.pos());
         let (level, race, class) = (p.ch.level, p.factors.ftype[0] as i64, p.factors.ftype[2] as i64);
@@ -152,15 +170,18 @@ impl QuestBoard {
                 .filter_map(|tid| ctx.quests.get(*tid))
                 .filter(|t| t.refusal(level, race, class, &p.quests).is_none())
                 .filter_map(|t| {
-                    if messenger(t) {
-                        let confirm = self.givers.iter().filter(|c| ctx.quests.group(c.group).is_some_and(|(_, confirm)| confirm.contains(&t.tid)));
-                        return confirm.map(|c| c.pos.dist2d(g.pos)).filter(|d| *d <= max).min_by(|a, b| a.total_cmp(b)).map(|d| (d, t.tid));
-                    }
-                    let mut far = 0.0f64;
+                    let mut far = self.turn_in(ctx, t.tid, g.pos).map(|c| c.dist2d(g.pos)).filter(|d| *d <= max)?;
                     for h in t.hunts.iter().flatten() {
                         let (at, lv) = self.nearest_spawn(h.monster, g.pos)?;
                         let d = at.dist2d(g.pos);
                         if d > QUEST_AREA || lv > level + above {
+                            return None;
+                        }
+                        far = far.max(d);
+                    }
+                    for o in t.gathers.iter().flatten() {
+                        let d = self.objects.get(&o.object)?.dist2d(g.pos);
+                        if d > QUEST_AREA {
                             return None;
                         }
                         far = far.max(d);
@@ -174,6 +195,34 @@ impl QuestBoard {
         }
         None
     }
+}
+
+/// Ramassage : sur l'objet du monde le plus proche du personnage (à portée) où la quête `tid` a encore quelque chose
+/// à prendre, l'op 11 du client.
+pub async fn gather(world: &World, st: &mut WorldState, sid: u32, tid: u32) -> anyhow::Result<()> {
+    let ctx = &world.ctx;
+    let Some(p) = st.players.get(&sid).filter(|p| p.in_game && !p.dead) else { return Ok(()) };
+    let (cid, name) = (p.ch.id, p.ch.name.clone());
+    let Some(t) = ctx.quests.get(tid).filter(|_| p.quests.active(tid).is_some()) else { return Ok(()) };
+    let at = p.ch.pos();
+    let reach = crate::world::npc_events::range::QUEST;
+    let Some((rank, object)) = wanted_objects(t, |i| held(p, i))
+        .into_iter()
+        .filter_map(|(r, o)| ctx.quests.object(o).map(|(_, pos)| (r, o, crate::world::combat::dist2d(pos, at))))
+        .filter(|(_, _, d)| *d <= reach)
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(r, o, _)| (r, o))
+    else {
+        info!("[archbot] {name} : aucun objet du monde à portée pour la quête « {} »", t.name);
+        return Ok(());
+    };
+    let base = build_mini(&mini::EVENT_BASE, &Fields::new(&mini::EVENT_BASE).with(0, crate::world::npcs::BASE_TYPE_OBJECT).with(1, object).with(3, event_function::QUEST));
+    let s = &schema::QUEST;
+    let before = held(p, t.gathers[rank].map(|g| g.item).unwrap_or(0));
+    q::on_packet(ctx, st, sid, &quest_packet(Fields::new(s).with(0, q::op::GATHER).with(1, cid).with(2, base).with(4, tid).with(5, rank as i64))?).await?;
+    let after = st.players.get(&sid).map_or(before, |p| held(p, t.gathers[rank].map(|g| g.item).unwrap_or(0)));
+    crate::debug!("[archbot] {name} ramasse pour « {} » sur l'objet du monde {object} : {before} → {after}", t.name);
+    Ok(())
 }
 
 /// Modèles des monstres dont les quêtes en cours du personnage ont encore besoin.
@@ -262,24 +311,22 @@ mod tests {
     use crate::world::quests::{Gather, Hunt, QuestDrop};
 
     #[test]
-    fn quetes_de_chasse_seulement() {
+    fn quetes_faisables() {
         let hunt = Some(Hunt { monster: 10, count: 5 });
         let base = QuestTemplate { tid: 1, hunts: [hunt, None], ..Default::default() };
-        assert!(hunting_only(&base));
-        // Objet laissé par le monstre : oui ; objet à trouver ailleurs, ramassage, objet remis au départ : non.
+        assert!(doable(&base));
+        // Objet à rapporter : laissé par le monstre, ramassé, remis au départ (au moins autant) ; pas trouvé ailleurs.
         let drop = QuestDrop { monster: 10, item: 500, rate: 50, count: 3 };
-        assert!(hunting_only(&QuestTemplate { item: Some((500, 3)), drops: vec![drop], ..base.clone() }));
-        assert!(!hunting_only(&QuestTemplate { item: Some((600, 1)), ..base.clone() }));
-        assert!(!hunting_only(&QuestTemplate { gathers: [Some(Gather { object: 1, item: 2, count: 1 }), None, None, None, None], ..base.clone() }));
-        assert!(!hunting_only(&QuestTemplate { trans_item: Some((7, 1)), ..base.clone() }));
-        assert!(!hunting_only(&QuestTemplate { hunts: [None, None], ..base.clone() }));
-        // Messager : rien à faire, ou rendre l'objet remis au départ ; pas un objet à trouver ailleurs ni une chasse.
-        let talk = QuestTemplate { hunts: [None, None], ..base.clone() };
-        assert!(messenger(&talk));
-        assert!(messenger(&QuestTemplate { trans_item: Some((2995, 1)), item: Some((2995, 1)), ..talk.clone() }));
-        assert!(!messenger(&QuestTemplate { item: Some((2995, 1)), ..talk.clone() }));
-        assert!(!messenger(&QuestTemplate { trans_item: Some((7, 1)), item: Some((2995, 1)), ..talk.clone() }));
-        assert!(!messenger(&base));
+        assert!(doable(&QuestTemplate { item: Some((500, 3)), drops: vec![drop], ..base.clone() }));
+        let gather = Gather { object: 1, item: 2, count: 1 };
+        assert!(doable(&QuestTemplate { item: Some((2, 1)), gathers: [Some(gather), None, None, None, None], ..base.clone() }));
+        assert!(doable(&QuestTemplate { hunts: [None, None], trans_item: Some((2995, 1)), item: Some((2995, 1)), ..base.clone() }));
+        assert!(!doable(&QuestTemplate { trans_item: Some((2995, 1)), item: Some((2995, 2)), ..base.clone() }));
+        assert!(!doable(&QuestTemplate { item: Some((600, 1)), ..base.clone() }));
+        // Objets du monde où ramasser encore : rang 0 pas réuni, rang 2 réuni.
+        let two = QuestTemplate { gathers: [Some(gather), None, Some(Gather { object: 7, item: 8, count: 2 }), None, None], ..base.clone() };
+        assert_eq!(wanted_objects(&two, |i| if i == 8 { 2 } else { 0 }), vec![(0, 1)]);
+        assert_eq!(wanted_objects(&two, |_| 0), vec![(0, 1), (2, 7)]);
         // Monstres encore demandés : compte de A incomplet, B rempli ; objet laissé pas encore réuni.
         let two = QuestTemplate { hunts: [hunt, Some(Hunt { monster: 11, count: 2 })], drops: vec![QuestDrop { monster: 12, item: 500, rate: 100, count: 1 }], ..base };
         let a = q::ActiveQuest { tid: 1, count_a: 3, count_b: 2, journal: false };

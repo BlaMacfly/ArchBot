@@ -380,14 +380,16 @@ pub struct Perception<'a> {
     pub portal_routes: Vec<PortalRoute>,
 }
 
-/// Quête de chasse en cours : objectifs remplis, PNJ où la rendre (où l'aborder), coin où chasser ce qu'il reste à
-/// tuer (point d'apparition le plus proche d'un monstre demandé).
+/// Quête en cours : objectifs remplis, PNJ où la rendre (où l'aborder), coin où chasser ce qu'il reste à tuer (point
+/// d'apparition le plus proche d'un monstre demandé), objet du monde où ramasser ce qu'il reste à réunir (où
+/// l'aborder).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct QuestView {
     pub id: u32,
     pub done: bool,
     pub turn_in: Option<Pos>,
     pub area: Option<Pos>,
+    pub gather: Option<Pos>,
 }
 
 /// Quête proposée : son numéro et où aborder le PNJ qui la donne.
@@ -495,6 +497,8 @@ pub enum Action {
     CompleteQuest(u32),
     /// Abandonner la quête.
     AbandonQuest(u32),
+    /// Près de l'objet du monde d'une quête en cours : y ramasser ce qu'elle demande (un exemplaire).
+    GatherQuest(u32),
     /// Trace pour le journal de l'hôte (mode debug).
     Note(String),
 }
@@ -523,6 +527,7 @@ impl Action {
             Action::AcceptQuest(_) => "quest_accept",
             Action::CompleteQuest(_) => "quest_complete",
             Action::AbandonQuest(_) => "quest_abandon",
+            Action::GatherQuest(_) => "quest_gather",
             Action::Note(_) => "note",
         }
     }

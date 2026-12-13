@@ -189,9 +189,10 @@ ArchBot.Portals = 1
 
 #    ArchBot.Quests
 #        1 : un bot autonome prend des quêtes de chasse (monstres à tuer, objets
-#        qu'ils laissent) et de messager (parler à un PNJ, lui porter l'objet
-#        remis au départ) auprès des PNJ, puis va les rendre. Les quêtes de
-#        ramassage sur des objets du monde sont laissées de côté.
+#        qu'ils laissent), de ramassage sur les objets du monde et de messager
+#        (parler à un PNJ, lui porter l'objet remis au départ) auprès des PNJ,
+#        puis va les rendre. Les objets à acheter ou à trouver ailleurs sont
+#        laissés de côté.
 #        Défaut : 1
 
 ArchBot.Quests = 1

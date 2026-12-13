@@ -201,6 +201,10 @@ d'Anchorville (Dispatching Delegates, The Human Village, The Lost Anchor, Retrie
 un autre PNJ (Deliver the Magical Medicine, Fortune Teller of Norine avec la carte remise au départ) ; 0 erreur ;
 `sim bots` 16 PASS sur 16. Un premier essai avait montré des bots revenus prendre une quête déjà en cours (offre de
 l'hôte pas encore refaite) : corrigé.
+Ramassage (`ARCHCORE_TRACE=1`, 20 bots dont cinq de niveau 15, 15 min) : 2 462 quêtes à la portée des bots et 609
+objets du monde où ramasser recensés ; 58 quêtes prises, 46 rendues, 4 ramassages sur l'objet du monde de Materials
+for Fortune Telling (prise chez Tinklen, ramassage, remise à Tinklen), aucun ramassage ni quête refusés ; 0 erreur ;
+`sim bots` 16 PASS sur 16.
 
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de

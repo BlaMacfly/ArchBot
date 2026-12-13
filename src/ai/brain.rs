@@ -85,6 +85,8 @@ pub struct BrainStats {
     pub quests_taken: u32,
     pub quests_done: u32,
     pub quests_abandoned: u32,
+    /// Ramassages sur un objet du monde pour une quête.
+    pub quest_gathers: u32,
     /// Soins lancés sur un allié, renforcements lancés (sur soi ou un allié).
     pub ally_heals: u32,
     pub buffs: u32,
@@ -130,6 +132,11 @@ const QUEST_SKIP: Duration = Duration::from_secs(600);
 const QUEST_GIVE_UP: Duration = Duration::from_secs(45 * 60);
 /// Une quête abandonnée n'est pas reprise avant ce temps.
 const QUEST_SKIP_ABANDONED: Duration = Duration::from_secs(2 * 3600);
+/// Entre deux ramassages de quête ; ramassages au plus pour une quête en dix minutes avant de la laisser dix minutes.
+const GATHER_COOLDOWN: Duration = Duration::from_secs(2);
+const GATHER_TRIES: usize = 12;
+/// Barre de ramassage du client : le bot reste sur place ce temps-là.
+const GATHER_TIME: Duration = Duration::from_secs(5);
 /// Distance au marchand pour commercer (le serveur accepte 600 unités plus sa marge).
 const SHOP_REACH: f64 = 450.0;
 /// Course chez le marchand : durée au plus, puis attente avant la suivante.
@@ -191,6 +198,9 @@ pub struct Brain {
     next_quest: Option<Instant>,
     quest_skip: Vec<(u32, Instant)>,
     quest_seen: Vec<(u32, Instant, bool)>,
+    /// Ramassages récents (quête, instant) et quêtes dont le ramassage est laissé de côté (jusqu'à quand).
+    gather_tries: Vec<(u32, Instant)>,
+    gather_skip: Vec<(u32, Instant)>,
     /// Soins et renforcements récents (compétence, cible, jusqu'à quand ne pas les relancer).
     support_tries: Vec<(u32, EntityId, Instant)>,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
@@ -213,6 +223,7 @@ pub enum Errand {
     Repair,
     TakeQuest(u32),
     TurnIn(u32),
+    Gather(u32),
 }
 
 impl Errand {
@@ -222,6 +233,7 @@ impl Errand {
             Errand::Shop => "shop",
             Errand::Repair => "repair",
             Errand::TakeQuest(_) | Errand::TurnIn(_) => "quest",
+            Errand::Gather(_) => "gather",
         }
     }
 }
@@ -270,6 +282,8 @@ impl Brain {
             next_quest: None,
             quest_skip: Vec::new(),
             quest_seen: Vec::new(),
+            gather_tries: Vec::new(),
+            gather_skip: Vec::new(),
             support_tries: Vec::new(),
             progress: None,
             rng: StdRng::seed_from_u64(seed),
@@ -403,7 +417,7 @@ impl Brain {
             Mode::Companion(c) => format!("compagnon de {} ({}, {})", c.master_name, c.stance.name(), match c.order { Order::Follow => "suit".to_string(), Order::Stay(_) => "reste".to_string() }),
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand et {} chez le réparateur{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand et {} chez le réparateur{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -422,6 +436,7 @@ impl Brain {
             self.stats.quests_taken,
             self.stats.quests_done,
             self.stats.quests_abandoned,
+            self.stats.quest_gathers,
             self.stats.level_ups,
             self.stats.exp_gained
         )
@@ -885,6 +900,22 @@ impl Brain {
                         out.push(Action::CompleteQuest(id));
                         self.quest_skip.push((id, now + QUEST_SKIP));
                     }
+                    Errand::Gather(id) => {
+                        out.push(Action::GatherQuest(id));
+                        self.stats.quest_gathers += 1;
+                        self.gather_tries.retain(|(_, t)| now.saturating_duration_since(*t) < QUEST_SKIP);
+                        self.gather_tries.push((id, now));
+                        // Trop de ramassages sans voir la quête remplie : l'objet est laissé de côté un moment.
+                        if self.gather_tries.iter().filter(|(q, _)| *q == id).count() >= GATHER_TRIES {
+                            self.gather_skip.push((id, now + QUEST_SKIP));
+                            self.gather_tries.retain(|(q, _)| *q != id);
+                        }
+                        self.end_errand(now);
+                        self.nav.clear();
+                        self.idle_until = Some(now + GATHER_TIME);
+                        self.enter(BotState::Idle, now, "gathered");
+                        return;
+                    }
                 }
                 self.end_errand(now);
                 // Retour au terrain de chasse s'il est loin d'ici.
@@ -901,6 +932,7 @@ impl Brain {
                     Errand::Repair => "repaired",
                     Errand::TakeQuest(_) => "quest taken",
                     Errand::TurnIn(_) => "quest returned",
+                    Errand::Gather(_) => "gathered",
                 });
                 return;
             }
@@ -1210,6 +1242,20 @@ impl Brain {
                 }
             }
         }
+        // Objet du monde à ramasser pour une quête en cours (une place dans le sac), à distance de voyage.
+        if quest_ok && p.me.free_slots >= 1 {
+            let skip_gather = |id: u32| self.gather_skip.iter().any(|(q, until)| *q == id && p.now < *until);
+            if let Some((q, at)) = p
+                .quests
+                .iter()
+                .filter(|q| !q.done && !skip_gather(q.id))
+                .filter_map(|q| q.gather.map(|g| (q, g)))
+                .filter(|(_, g)| g.dist2d(p.me.pos) <= cfg.max_travel_units)
+                .min_by(|a, b| a.1.dist2d(p.me.pos).total_cmp(&b.1.dist2d(p.me.pos)))
+            {
+                return Some((at, Errand::Gather(q.id)));
+            }
+        }
         // Une quête de plus, si le journal du bot en a la place.
         // (Une place dans le sac : certaines quêtes remettent un objet à porter.)
         if quest_ok && (p.quests.len() as u32) < cfg.max_quests && p.me.free_slots >= 1 {
@@ -1226,6 +1272,7 @@ impl Brain {
     fn track_quests(&mut self, p: &Perception, cfg: &BotConfig) -> Option<u32> {
         let now = p.now;
         self.quest_skip.retain(|(_, until)| now < *until);
+        self.gather_skip.retain(|(_, until)| now < *until);
         for (id, _, done) in &self.quest_seen {
             if *done && !p.quests.iter().any(|q| q.id == *id) {
                 self.stats.quests_done += 1;
@@ -1273,6 +1320,7 @@ impl Brain {
                 Errand::Shop => self.next_errand = Some(now + ERRAND_COOLDOWN),
                 Errand::Repair => self.next_repair = Some(now + ERRAND_COOLDOWN),
                 Errand::TakeQuest(_) | Errand::TurnIn(_) => self.next_quest = Some(now + QUEST_COOLDOWN),
+                Errand::Gather(_) => self.next_quest = Some(now + GATHER_COOLDOWN),
             }
         }
         self.errand = None;

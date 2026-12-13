@@ -140,6 +140,8 @@ pub struct Sim {
     pub quests_done: u32,
     pub quests_abandoned: u32,
     pub quests_refused: bool,
+    /// Ramassages sans effet (le serveur ne remet rien).
+    pub gather_broken: bool,
 }
 
 impl Sim {
@@ -194,6 +196,7 @@ impl Sim {
             quests_done: 0,
             quests_abandoned: 0,
             quests_refused: false,
+            gather_broken: false,
         }
     }
 
@@ -244,7 +247,7 @@ impl Sim {
         p.merchant = self.merchant;
         p.repairer = self.repairer;
         p.portal_routes = self.portal_routes.clone();
-        p.quests = self.quests.iter().map(|q| QuestView { id: q.id, done: q.kills >= q.need, turn_in: Some(q.turn_in), area: Some(q.area) }).collect();
+        p.quests = self.quests.iter().map(|q| QuestView { id: q.id, done: q.kills >= q.need && q.gathered >= q.gather_need, turn_in: Some(q.turn_in), area: (q.kills < q.need).then_some(q.area), gather: (q.gathered < q.gather_need).then_some(q.gather_at) }).collect();
         p.quest_offer = self.quest_offer;
         for m in p.monsters.iter_mut() {
             m.quest = self.quests.iter().any(|q| q.kills < q.need && q.mobs.contains(&m.id));
@@ -373,11 +376,17 @@ impl Sim {
                     }
                 }
                 Action::CompleteQuest(id) => {
-                    if let Some(i) = self.quests.iter().position(|q| q.id == *id && q.kills >= q.need && q.turn_in.dist2d(self.me.pos) <= 650.0) {
+                    if let Some(i) = self.quests.iter().position(|q| q.id == *id && q.kills >= q.need && q.gathered >= q.gather_need && q.turn_in.dist2d(self.me.pos) <= 650.0) {
                         self.quests.remove(i);
                         self.quests_done += 1;
                         self.quest_offer = None;
                         self.me.money += 100;
+                    }
+                }
+                Action::GatherQuest(id) => {
+                    // Comme le serveur : un exemplaire à 1600 unités au plus de l'objet du monde, s'il en manque.
+                    if let Some(q) = self.quests.iter_mut().filter(|_| !self.gather_broken).find(|q| q.id == *id && q.gathered < q.gather_need && q.gather_at.dist2d(self.me.pos) <= 1600.0) {
+                        q.gathered += 1;
                     }
                 }
                 Action::AbandonQuest(id) => {
@@ -584,12 +593,16 @@ pub fn warrior(id: u32, pos: Pos) -> SelfView {
     SelfView { id, name: format!("Bot{id}"), pos, home: pos, hp: 120, hp_max: 120, mp: 32, mp_max: 32, level: 3, class: ClassKind::Melee, attack_range: 80.0, run_speed: 1200.0, ..Default::default() }
 }
 
-/// Quête du monde simulé : tuer `need` monstres parmi `mobs`, rendue au PNJ en `turn_in`, monstres vers `area`.
+/// Quête du monde simulé : tuer `need` monstres parmi `mobs` (vers `area`), ramasser `gather_need` objets sur l'objet du
+/// monde en `gather_at`, rendue au PNJ en `turn_in`.
 #[derive(Clone, Debug, Default)]
 pub struct SimQuest {
     pub id: u32,
     pub need: u32,
     pub kills: u32,
+    pub gather_need: u32,
+    pub gathered: u32,
+    pub gather_at: Pos,
     pub mobs: Vec<EntityId>,
     pub turn_in: Pos,
     pub area: Pos,
