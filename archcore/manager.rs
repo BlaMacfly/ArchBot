@@ -42,6 +42,8 @@ pub struct BotEntry {
     /// Marchand et réparateur proposés au moteur (refaits avec les terrains de chasse).
     pub merchant: Option<archbot::world::MerchantView>,
     pub repairer: Option<archbot::world::Pos>,
+    /// Marchand d'équipement proposé au moteur (refait avec les terrains de chasse).
+    pub gear: Option<archbot::world::GearOffer>,
     /// Itinéraires par portail vers un terrain de son niveau (refaits avec les terrains de chasse).
     pub portal_routes: Vec<archbot::world::PortalRoute>,
     /// Quête de chasse proposée au moteur (refaite avec les terrains de chasse).
@@ -78,6 +80,8 @@ pub struct Manager {
     merchants: Option<merchant::Merchants>,
     /// Réparateurs, recensés au premier tour.
     repairers: Option<repairs::Repairers>,
+    /// Marchands d'équipement, recensés au premier tour.
+    gear_shops: Option<super::gear::GearShops>,
     /// Trajets en portail utilisables par les bots, recensés au premier tour.
     portals: Option<portals::PortalNet>,
     /// Quêtes de chasse et PNJ de quête, recensés au premier tour.
@@ -101,6 +105,7 @@ impl Manager {
             grounds: None,
             merchants: None,
             repairers: None,
+            gear_shops: None,
             portals: None,
             quests: None,
         }
@@ -145,7 +150,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, portal_routes: Vec::new(), quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -275,6 +280,11 @@ impl Manager {
             info!("[archbot] {} marchand(s) de potions, dont {} vendent des munitions", m.list.len(), m.list.iter().filter(|x| !x.ammo.is_empty()).count());
             self.merchants = Some(m);
         }
+        if self.cfg.buy_gear && self.gear_shops.is_none() {
+            let g = super::gear::GearShops::build(&world.ctx);
+            info!("[archbot] {} marchand(s) d'équipement", g.list.len());
+            self.gear_shops = Some(g);
+        }
         if self.cfg.repairs && self.repairers.is_none() {
             let r = repairs::Repairers::build(&world.ctx);
             info!("[archbot] {} réparateur(s)", r.list.len());
@@ -307,6 +317,7 @@ impl Manager {
                     }
                     e.merchant = self.merchants.as_ref().and_then(|m| m.for_player(&world.ctx, pl, self.cfg.max_travel_units));
                     e.repairer = self.repairers.as_ref().and_then(|r| r.nearest(perception::to_pos(pl.ch.pos()), self.cfg.max_travel_units));
+                    e.gear = self.gear_shops.as_ref().and_then(|g| g.for_player(&world.ctx, pl, self.cfg.max_travel_units));
                     e.portal_routes = match (&self.portals, &self.grounds) {
                         (Some(n), Some(g)) => n.routes(&world.ctx, g, pl.ch.level, self.cfg.target_level_below, self.cfg.target_level_above, pl.factors.ftype[0] as i64, perception::to_pos(pl.ch.pos())),
                         _ => Vec::new(),
@@ -321,6 +332,7 @@ impl Manager {
                     p.hunting_grounds = self.bots.get(&sid).map(|e| e.grounds.clone()).unwrap_or_default();
                     p.merchant = self.bots.get(&sid).and_then(|e| e.merchant);
                     p.repairer = self.bots.get(&sid).and_then(|e| e.repairer);
+                    p.gear = self.bots.get(&sid).and_then(|e| e.gear);
                     p.portal_routes = self.bots.get(&sid).map(|e| e.portal_routes.clone()).unwrap_or_default();
                     p.quest_offer = self.bots.get(&sid).and_then(|e| e.quest_offer);
                     if let (Some(b), Some(pl)) = (&self.quests, st.players.get(&sid)) {

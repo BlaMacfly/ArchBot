@@ -126,6 +126,9 @@ pub struct Sim {
     /// porté (part de durabilité ; 0 : pas d'usure), prix d'une réparation complète.
     pub repairer: Option<Pos>,
     pub repairs: u32,
+    /// Marchand d'équipement proposé (une seule pièce à acheter) ; pièces achetées.
+    pub gear_shop: Option<GearOffer>,
+    pub gear_bought: u32,
     pub wear_per_hit: f64,
     pub full_repair_price: u64,
     /// Itinéraires par portail proposés ; trajets faits (à 1600 unités du départ, prix payé) ; portails en panne.
@@ -184,6 +187,8 @@ impl Sim {
             casting_until: None,
             repairer: None,
             repairs: 0,
+            gear_shop: None,
+            gear_bought: 0,
             wear_per_hit: 0.0,
             full_repair_price: 1000,
             portal_routes: Vec::new(),
@@ -246,6 +251,7 @@ impl Sim {
         p.hunting_grounds = self.hunting_grounds.clone();
         p.merchant = self.merchant;
         p.repairer = self.repairer;
+        p.gear = self.gear_shop.filter(|_| self.gear_bought == 0);
         p.portal_routes = self.portal_routes.clone();
         p.quests = self
             .quests
@@ -425,6 +431,13 @@ impl Sim {
                             self.me.dest = None;
                             self.portal_trips += 1;
                         }
+                    }
+                }
+                Action::BuyGear => {
+                    // Comme le serveur : chez le marchand (650 unités), payé ; la pièce achetée est portée ensuite.
+                    if let Some(g) = self.gear_shop.filter(|g| g.at.dist2d(self.me.pos) <= 650.0 && self.me.money >= g.cost && self.gear_bought == 0) {
+                        self.me.money -= g.cost;
+                        self.gear_bought += 1;
                     }
                 }
                 Action::Repair => {

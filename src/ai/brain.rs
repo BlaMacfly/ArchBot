@@ -81,6 +81,8 @@ pub struct BrainStats {
     pub shop_visits: u32,
     /// Passages chez un réparateur.
     pub repairs: u32,
+    /// Passages chez un marchand pour acheter de l'équipement.
+    pub gear_visits: u32,
     /// Quêtes prises, rendues (récompense reçue), abandonnées.
     pub quests_taken: u32,
     pub quests_done: u32,
@@ -144,6 +146,8 @@ const SHOP_REACH: f64 = 450.0;
 /// Course chez le marchand : durée au plus, puis attente avant la suivante.
 const ERRAND_TIMEOUT: Duration = Duration::from_secs(600);
 const ERRAND_COOLDOWN: Duration = Duration::from_secs(300);
+/// Entre deux achats d'équipement (réussis ou non) : le temps de gagner de quoi en payer d'autres.
+const GEAR_COOLDOWN: Duration = Duration::from_secs(900);
 const RESURRECT_RETRY: Duration = Duration::from_secs(5);
 /// Rayon de « laisse » d'un compagnon offensif autour de son maître.
 const AGGRESSIVE_LEASH: f64 = 1500.0;
@@ -192,6 +196,8 @@ pub struct Brain {
     /// Prochaine course permise, chez le marchand et chez le réparateur.
     next_errand: Option<Instant>,
     next_repair: Option<Instant>,
+    /// Prochain achat d'équipement permis.
+    next_gear: Option<Instant>,
     /// Itinéraire par portail suivi (marche vers le portail de départ), et trajet demandé dont on attend l'arrivée.
     portal: Option<PortalRoute>,
     portal_sent: Option<(Instant, PortalRoute)>,
@@ -227,6 +233,7 @@ pub enum Errand {
     TurnIn(u32),
     Gather(u32),
     Buy(u32),
+    Gear,
 }
 
 impl Errand {
@@ -235,6 +242,7 @@ impl Errand {
         match self {
             Errand::Shop => "shop",
             Errand::Repair => "repair",
+            Errand::Gear => "gear",
             Errand::TakeQuest(_) | Errand::TurnIn(_) => "quest",
             Errand::Gather(_) => "gather",
             Errand::Buy(_) => "quest shop",
@@ -281,6 +289,7 @@ impl Brain {
             errand_fails: 0,
             next_errand: None,
             next_repair: None,
+            next_gear: None,
             portal: None,
             portal_sent: None,
             next_quest: None,
@@ -421,7 +430,7 @@ impl Brain {
             Mode::Companion(c) => format!("compagnon de {} ({}, {})", c.master_name, c.stance.name(), match c.order { Order::Follow => "suit".to_string(), Order::Stay(_) => "reste".to_string() }),
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand et {} chez le réparateur{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s) et {} achat(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand, {} chez le réparateur et {} pour de l'équipement{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s) et {} achat(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -434,6 +443,7 @@ impl Brain {
             self.stats.portal_trips,
             self.stats.shop_visits,
             self.stats.repairs,
+            self.stats.gear_visits,
             if self.errand.is_some() { " (en route)" } else { "" },
             self.stats.ally_heals,
             self.stats.buffs,
@@ -896,6 +906,12 @@ impl Brain {
                         out.push(Action::Repair);
                         self.stats.repairs += 1;
                     }
+                    Errand::Gear => {
+                        // Achat, puis les pièces achetées portées tout de suite.
+                        out.push(Action::BuyGear);
+                        out.push(Action::EquipUpgrades);
+                        self.stats.gear_visits += 1;
+                    }
                     Errand::TakeQuest(id) => {
                         out.push(Action::AcceptQuest(id));
                         // Prise ou non, la même offre n'est pas relancée tout de suite.
@@ -941,6 +957,7 @@ impl Brain {
                 self.enter(BotState::Idle, now, match kind {
                     Errand::Shop => "shopped",
                     Errand::Repair => "repaired",
+                    Errand::Gear => "gear bought",
                     Errand::TakeQuest(_) => "quest taken",
                     Errand::TurnIn(_) => "quest returned",
                     Errand::Gather(_) => "gathered",
@@ -1232,6 +1249,12 @@ impl Brain {
                 }
             }
         }
+        // Équipement meilleur que le sien, payable, chez un marchand à distance de voyage (une place dans le sac).
+        if cfg.buy_gear && self.next_gear.is_none_or(|t| p.now >= t) && !p.me.in_combat {
+            if let Some(g) = p.gear.filter(|g| g.cost > 0 && p.me.money >= g.cost && p.me.free_slots >= 2 && g.at.dist2d(p.me.pos) <= cfg.max_travel_units) {
+                return Some((g.at, Errand::Gear));
+            }
+        }
         let quest_ok = cfg.quests && self.next_quest.is_none_or(|t| p.now >= t);
         let skipped = |id: u32| self.quest_skip.iter().any(|(q, until)| *q == id && p.now < *until);
         // Quête aux objectifs remplis : la rendre (une place dans le sac pour la récompense).
@@ -1344,6 +1367,7 @@ impl Brain {
             match self.errand_kind {
                 Errand::Shop => self.next_errand = Some(now + ERRAND_COOLDOWN),
                 Errand::Repair => self.next_repair = Some(now + ERRAND_COOLDOWN),
+                Errand::Gear => self.next_gear = Some(now + GEAR_COOLDOWN),
                 Errand::TakeQuest(_) | Errand::TurnIn(_) => self.next_quest = Some(now + QUEST_COOLDOWN),
                 Errand::Gather(_) => self.next_quest = Some(now + GATHER_COOLDOWN),
                 Errand::Buy(_) => self.next_quest = Some(now + QUEST_COOLDOWN),

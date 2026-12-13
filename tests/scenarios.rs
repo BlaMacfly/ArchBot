@@ -772,3 +772,31 @@ fn objet_de_quete_achete_chez_le_marchand() {
     assert_eq!(sim.actions.get("quest_buy").copied().unwrap_or(0), 0, "{:?}", sim.actions);
     assert_eq!(sim.quests_done, 0);
 }
+
+/// Un marchand vend une pièce meilleure que celle portée : le bot y va (à 7000 unités), l'achète et la porte, une
+/// fois ; trop chère, il n'y va pas.
+#[test]
+fn achat_d_equipement_chez_le_marchand() {
+    let shop = Pos::new(0.0, 0.0, 7000.0);
+    let mut sim = monde_aux_quetes();
+    sim.gear_shop = Some(GearOffer { at: shop, cost: 400 });
+    let mut brain = Brain::new(71);
+    sim.run(&mut brain, &cfg(), 300.0, 0.5);
+    assert_eq!(sim.gear_bought, 1, "actions : {:?}", sim.actions);
+    assert_eq!(sim.actions.get("gear_buy").copied(), Some(1));
+    assert!(sim.actions.get("equip").copied().unwrap_or(0) >= 1);
+    assert!(brain.status_line().contains("1 pour de l'équipement"), "{}", brain.status_line());
+    // Trop cher pour sa bourse : pas de course.
+    let mut sim = monde_aux_quetes();
+    sim.gear_shop = Some(GearOffer { at: shop, cost: 1_000_000 });
+    let mut brain = Brain::new(72);
+    sim.run(&mut brain, &cfg(), 300.0, 0.5);
+    assert_eq!(sim.actions.get("gear_buy").copied().unwrap_or(0), 0, "{:?}", sim.actions);
+    // Achat désactivé : pas de course non plus.
+    let mut sim = monde_aux_quetes();
+    sim.gear_shop = Some(GearOffer { at: shop, cost: 400 });
+    let mut brain = Brain::new(73);
+    let c = BotConfig { buy_gear: false, ..cfg() };
+    sim.run(&mut brain, &c, 300.0, 0.5);
+    assert_eq!(sim.actions.get("gear_buy").copied().unwrap_or(0), 0);
+}

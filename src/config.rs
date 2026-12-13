@@ -65,6 +65,9 @@ pub struct BotConfig {
     pub max_quests: u32,
     /// `ArchBot.Repairs` : un bot autonome dont l'équipement porté est usé va le faire réparer.
     pub repairs: bool,
+    /// `ArchBot.BuyGear` : un bot autonome achète chez les marchands les pièces d'équipement meilleures que les
+    /// siennes, quand sa bourse le permet.
+    pub buy_gear: bool,
     /// `ArchBot.RepairBelowPercent` : durabilité restante (pour cent) d'un objet porté sous laquelle il y va.
     pub repair_below_pct: f64,
     /// `ArchBot.HealAllies` : un bot soigne et renforce les membres de son groupe et le maître d'un compagnon.
@@ -133,6 +136,7 @@ impl Default for BotConfig {
             quests: true,
             max_quests: 3,
             repairs: true,
+            buy_gear: true,
             repair_below_pct: 20.0,
             heal_allies: true,
             buffs: true,
@@ -188,6 +192,7 @@ pub const KEYS: &[&str] = &[
     "ArchBot.Quests",
     "ArchBot.MaxQuests",
     "ArchBot.Repairs",
+    "ArchBot.BuyGear",
     "ArchBot.RepairBelowPercent",
     "ArchBot.HealAllies",
     "ArchBot.Buffs",
@@ -331,6 +336,7 @@ impl BotConfig {
             quests: r.flag("ArchBot.Quests", d.quests),
             max_quests: r.bounded("ArchBot.MaxQuests", d.max_quests, 0, 10),
             repairs: r.flag("ArchBot.Repairs", d.repairs),
+            buy_gear: r.flag("ArchBot.BuyGear", d.buy_gear),
             repair_below_pct: r.bounded("ArchBot.RepairBelowPercent", d.repair_below_pct, 1.0, 90.0),
             heal_allies: r.flag("ArchBot.HealAllies", d.heal_allies),
             buffs: r.flag("ArchBot.Buffs", d.buffs),

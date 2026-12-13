@@ -91,7 +91,7 @@ tests/          engine scenarios in a simulated world (movement, obstacles, comb
 | Hunting, gathering and messenger quests (taken from NPCs, monsters hunted, items gathered on world objects, bought from merchants or carried, quest returned for the reward, quest chains followed) | ✅ engine tests + live test server, 13 December 2026 |
 | Quest items to find (crafted, sold for charisma or coins), titles, Gacha | ⚪ ignored by bots (nothing breaks) |
 | Rendering in the real ArchLord client | ⚪ not verified yet (only what the server sends to a simulated client) |
-| Hunting grounds by level, trips to merchants (potions and arrows bought, useless loot sold) and to repairers (worn gear) | ✅ engine tests + live test server, 11 December 2026 |
+| Hunting grounds by level, trips to merchants (potions and arrows bought, useless loot sold), to weapon and armour merchants (better gear bought, 13 December 2026) and to repairers (worn gear) | ✅ engine tests + live test server, 11 December 2026 |
 | Portals to far hunting grounds (one trip, fee paid) | ✅ engine tests + live test server, 12 December 2026 |
 | Heals and buffs for the bot and its allies (party members, companion's master) | ✅ engine tests; own buffs seen on the live test server; ally heals verified in simulation only |
 | PvP, mounts, guilds | ❌ not implemented (see docs/LIMITATIONS.md) |
@@ -243,7 +243,7 @@ tests/          scénarios du moteur dans un monde simulé (déplacement, obstac
 | Quêtes de chasse, de ramassage et de messager (prises auprès des PNJ, monstres chassés, objets ramassés sur les objets du monde, achetés chez un marchand ou portés, quête rendue contre la récompense, suites de quêtes suivies) | ✅ tests du moteur + serveur de test, 13 décembre 2026 |
 | Objets de quête à trouver (fabriqués, vendus contre du charisme ou des pièces), titres, Gacha | ⚪ ignorés par les bots (rien ne casse) |
 | Rendu dans le vrai client ArchLord | ⚪ pas encore vérifié (seulement ce que le serveur envoie à un client simulé) |
-| Terrains de chasse par niveau, courses chez le marchand (potions et flèches achetées, butin sans usage vendu) et chez le réparateur (équipement usé) | ✅ tests du moteur + serveur de test, 11 décembre 2026 |
+| Terrains de chasse par niveau, courses chez le marchand (potions et flèches achetées, butin sans usage vendu), chez les marchands d'armes et d'armures (meilleur équipement acheté, 13 décembre 2026) et chez le réparateur (équipement usé) | ✅ tests du moteur + serveur de test, 11 décembre 2026 |
 | Portails vers les terrains de chasse lointains (un trajet, prix payé) | ✅ tests du moteur + serveur de test, 12 décembre 2026 |
 | Soins et renforcements du bot et de ses alliés (membres du groupe, maître d'un compagnon) | ✅ tests du moteur ; renforcements propres vus sur le serveur de test ; soin d'un allié vérifié en simulation seulement |
 | PvP, montures, guildes | ❌ non implémentés (docs/LIMITATIONS.md) |

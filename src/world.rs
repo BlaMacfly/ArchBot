@@ -372,6 +372,9 @@ pub struct Perception<'a> {
     pub merchant: Option<MerchantView>,
     /// Réparateur le plus proche (forgeron… : où l'aborder), à distance de voyage.
     pub repairer: Option<Pos>,
+    /// Marchand le plus proche qui vend en or une pièce d'équipement meilleure que celle portée, à la portée de sa
+    /// bourse (s'il y en a un à distance de voyage).
+    pub gear: Option<GearOffer>,
     /// Quêtes de chasse en cours du bot.
     pub quests: Vec<QuestView>,
     /// Quête de chasse que le bot pourrait prendre : la plus proche, chez un PNJ à distance de voyage.
@@ -397,6 +400,13 @@ pub struct QuestView {
 /// Achat d'un objet de quête : marchand qui le vend (où l'aborder) et coût prévu, taxe comprise.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct QuestPurchase {
+    pub at: Pos,
+    pub cost: u64,
+}
+
+/// Équipement à acheter : où aborder le marchand, et le prix des pièces prévues (taxe comprise).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GearOffer {
     pub at: Pos,
     pub cost: u64,
 }
@@ -451,6 +461,7 @@ impl<'a> Perception<'a> {
             hunting_grounds: Vec::new(),
             merchant: None,
             repairer: None,
+            gear: None,
             quests: Vec::new(),
             quest_offer: None,
             portal_routes: Vec::new(),
@@ -510,6 +521,8 @@ pub enum Action {
     GatherQuest(u32),
     /// Chez le marchand : acheter l'objet que demande la quête.
     BuyForQuest(u32),
+    /// Chez le marchand : acheter les pièces d'équipement meilleures que celles portées, que la bourse permet.
+    BuyGear,
     /// Trace pour le journal de l'hôte (mode debug).
     Note(String),
 }
@@ -540,6 +553,7 @@ impl Action {
             Action::AbandonQuest(_) => "quest_abandon",
             Action::GatherQuest(_) => "quest_gather",
             Action::BuyForQuest(_) => "quest_buy",
+            Action::BuyGear => "gear_buy",
             Action::Note(_) => "note",
         }
     }

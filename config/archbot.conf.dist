@@ -203,6 +203,15 @@ ArchBot.Quests = 1
 
 ArchBot.MaxQuests = 3
 
+#    ArchBot.BuyGear
+#        1 : un bot autonome va chez le marchand d'armes ou d'armures le plus
+#        proche qui vend une pièce d'un niveau d'objet supérieur à la sienne et
+#        l'achète (deux pièces au plus par passage, la moitié de sa bourse au
+#        plus, un passage tous les quarts d'heure), puis la porte.
+#        Défaut : 1
+
+ArchBot.BuyGear = 1
+
 #    ArchBot.Repairs
 #        1 : un bot autonome dont un objet porté n'a plus que
 #        RepairBelowPercent de sa durabilité va chez le réparateur le plus

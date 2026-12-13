@@ -211,6 +211,10 @@ Short Sword's Time, deux fois ; 2 Small Life Potion chez Giridium pour Ingredien
 ensuite ; 0 erreur. Le même essai a montré un archer qui changeait d'arme toutes les 30 s (arc et arbalète du même
 niveau, chacun laissant l'autre main vide) : corrigé, puis 7 min de plus sans aucun changement d'arme en boucle, 3
 achats de quête, 0 erreur.
+Équipement (`ARCHCORE_TRACE=1`, 20 bots dont cinq de niveau 15 avec 20 000 pièces, 9 min) : 74 marchands
+d'équipement recensés ; 9 passages, 15 pièces achetées (Scimitar et Swordman Gauntlets chez Shorty, Bone Staff et High
+Wizard Wristband chez Paula, Long Bow chez Shakil…), chacune portée dans la seconde ; aucun changement de pièce en
+boucle ; 62 quêtes prises au passage ; 0 erreur ; `sim bots` 16 PASS sur 16.
 
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de

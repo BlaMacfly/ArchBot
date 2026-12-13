@@ -16,7 +16,7 @@ use archcore_net::schema::{self, mini};
 use archcore_net::{build_mini, build_packet, decode_packet, Fields};
 
 /// Distance au plus du PNJ pour commercer (`range::NPC_TRADE`, 600, plus la marge du serveur).
-const SHOP_RANGE: f64 = 650.0;
+pub const SHOP_RANGE: f64 = 650.0;
 /// Part de l'argent du bot qu'un achat de potions peut dépenser.
 const SPEND_SHARE: f64 = 0.6;
 /// Un archer qui n'a plus de munitions cherche un marchand qui en vend jusqu'à ce multiple de `MaxTravelUnits` : sans
@@ -165,12 +165,7 @@ pub fn junk(ctx: &WorldCtx, st: &WorldState, sid: u32) -> Vec<u32> {
                     }
                     // Portable et meilleur que ce qu'il porte : gardé pour `EquipUpgrades`.
                     let wearable = equipment::check(e, w.0, w.1, w.2, w.3).is_ok();
-                    let at = equipment::target_part(&p.inventory, e);
-                    let worn = equipment::displaced(&p.inventory, &ctx.catalog, e, at)
-                        .iter()
-                        .filter_map(|part| p.inventory.equipment.get(part))
-                        .filter_map(|x| ctx.catalog.get(x.tid).and_then(|x| x.equip.as_ref()).map(|x| x.level))
-                        .max();
+                    let worn = super::gear::replaced_level(ctx, p, e);
                     !(wearable && worn.is_none_or(|lv| e.level > lv))
                 }
             }
@@ -243,11 +238,11 @@ pub async fn buy_item(world: &World, st: &mut WorldState, sid: u32, tid: u32, co
 }
 
 /// Exemplaires de l'objet `tid` dans le sac.
-fn held(st: &WorldState, sid: u32, tid: u32) -> i64 {
+pub fn held(st: &WorldState, sid: u32, tid: u32) -> i64 {
     st.players.get(&sid).map(|p| p.inventory.items.values().filter(|i| i.tid == tid).map(|i| i.count).sum()).unwrap_or(0)
 }
 
-fn trade_packet(fields: Fields) -> anyhow::Result<archcore_net::Packet> {
+pub fn trade_packet(fields: Fields) -> anyhow::Result<archcore_net::Packet> {
     let s = &schema::EVENT_NPC_TRADE;
     Ok(decode_packet(s, &build_packet(s, &fields))?)
 }

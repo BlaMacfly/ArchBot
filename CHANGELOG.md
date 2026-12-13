@@ -1,5 +1,21 @@
 # Journal des versions
 
+## Non publié — 2026-12-13 (achat d'équipement)
+
+- **Achat d'équipement** : un bot autonome va chez le marchand d'armes ou d'armures le plus proche qui vend en or une
+  pièce d'un niveau d'objet supérieur à la sienne (qu'il peut porter, comparée à tout ce qu'elle ôterait), l'achète
+  et la porte aussitôt ; deux pièces au plus par passage, le plus grand progrès d'abord, la moitié de sa bourse au
+  plus, un passage tous les quarts d'heure. Nouvelle clé `ArchBot.BuyGear` (1 par défaut). Passages comptés dans le
+  statut d'un bot et parmi les actions de `/bot stats` (`gear_buy`).
+- Vérifié : ArchBot 78 tests (1 scénario de plus), ArchCore patché 422 tests, `sim bots` 16/16 ; 20 bots pendant 9
+  min : 74 marchands d'équipement, 9 passages, 15 pièces achetées et portées, aucun changement de pièce en boucle, 0
+  erreur. Patch d'ArchCore inchangé.
+
+EN — Gear purchases: autonomous bots buy better weapons and armour (higher item level than what they would replace,
+wearable by them) from the nearest merchant, at most two pieces per visit, half their money at most, one visit every
+quarter of an hour, and wear them at once. New key `ArchBot.BuyGear` (default 1). 78 engine tests, 422 patched
+ArchCore tests, `sim bots` 16/16; live run: 9 visits, 15 pieces bought and worn, no error.
+
 ## Non publié — 2026-12-13 (objets de quête achetés)
 
 - **Achat d'objets de quête** : quand une quête demande de rapporter un objet vendu en or chez un marchand (potion,

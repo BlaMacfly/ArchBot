@@ -37,6 +37,7 @@ signalée ; tout est écrit dans le journal du serveur. Chaque clé est lue par 
 | `ArchBot.AmmoStock` | 1000 | 0–20000 | Munitions (flèches, carreaux) visées après un passage chez le marchand pour un bot à l'arc ou à l'arbalète ; il y retourne au quart ou moins |
 | `ArchBot.Quests` | 1 | 0, 1 | Un bot autonome prend des quêtes de chasse, de ramassage ou de messager auprès des PNJ, les remplit (en achetant l'objet à rapporter s'il se vend en or) et va les rendre |
 | `ArchBot.MaxQuests` | 3 | 0–10 | Quêtes en cours au plus pour un bot |
+| `ArchBot.BuyGear` | 1 | 0, 1 | Un bot autonome achète chez les marchands d'armes et d'armures les pièces d'un niveau d'objet supérieur aux siennes (deux au plus par passage, la moitié de sa bourse au plus, un passage par quart d'heure) |
 | `ArchBot.Repairs` | 1 | 0, 1 | Un bot autonome à l'équipement porté usé va le faire réparer (forgeron, éleveur) |
 | `ArchBot.RepairBelowPercent` | 20 | 1–90 | Durabilité restante (pour cent) d'un objet porté sous laquelle il y va (le client avertit sous 21 %) |
 | `ArchBot.HealAllies` | 1 | 0, 1 | Soigner les membres de son groupe et le maître d'un compagnon (et leur donner ses renforcements avec `Buffs`) |
