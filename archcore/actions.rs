@@ -17,7 +17,7 @@ fn packet(s: &'static Schema, fields: Fields) -> anyhow::Result<Packet> {
 }
 
 /// Exécute une action du bot `sid`.
-pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Action, metrics: &mut Metrics, debug_log: bool) -> anyhow::Result<()> {
+pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Action, metrics: &mut Metrics, debug_log: bool, quests: Option<&super::quests::QuestBoard>) -> anyhow::Result<()> {
     let ctx = &world.ctx;
     metrics.record_action(action.kind());
     if debug_log {
@@ -101,9 +101,9 @@ pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Actio
         }
         Action::Repair => super::repairs::repair_worn(world, st, sid).await?,
         Action::UsePortal { route } => super::portals::use_portal(world, st, sid, route).await?,
-        Action::AcceptQuest(tid) => super::quests::act(world, st, sid, tid, super::quests::Step::Accept).await?,
-        Action::CompleteQuest(tid) => super::quests::act(world, st, sid, tid, super::quests::Step::Complete).await?,
-        Action::AbandonQuest(tid) => super::quests::act(world, st, sid, tid, super::quests::Step::Abandon).await?,
+        Action::AcceptQuest(tid) => super::quests::act(world, st, quests, sid, tid, super::quests::Step::Accept).await?,
+        Action::CompleteQuest(tid) => super::quests::act(world, st, quests, sid, tid, super::quests::Step::Complete).await?,
+        Action::AbandonQuest(tid) => super::quests::act(world, st, quests, sid, tid, super::quests::Step::Abandon).await?,
         Action::GatherQuest(tid) => super::quests::gather(world, st, sid, tid).await?,
         Action::BuyForQuest(tid) => super::quests::buy(world, st, sid, tid).await?,
         Action::BuyGear => super::gear::buy(world, st, sid).await?,

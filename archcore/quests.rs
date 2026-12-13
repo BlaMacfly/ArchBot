@@ -11,6 +11,10 @@
 //! ou abandon (op 6) ; le ramassage, l'op 11 sur l'objet du monde (au bout de la barre de 5 s du client, que le bot
 //! attend sur place). Niveau, race, classe, quête précédente, journal, portées, objectifs et place dans le sac restent
 //! ceux de `world/quests.rs`.
+//!
+//! Donneurs : les PNJ de quête, et les objets du monde qui portent l'événement de quête (table `quest_object`, lue au
+//! démarrage : ArchCore ne les énumère pas) ; un objet se désigne par un EVENT_BASE { type 1, numéro de l'objet, -,
+//! 27 }, à 1600 unités au plus.
 
 use super::merchant::{approach, approach_at};
 use super::perception::to_pos;
@@ -27,11 +31,23 @@ use std::collections::{HashMap, HashSet};
 /// objet du monde où ramasser.
 const QUEST_AREA: f64 = 30_000.0;
 
-/// Un PNJ qui donne et reprend des quêtes : où l'aborder, son groupe de quêtes.
+/// Un PNJ (ou un objet du monde, `object`) qui donne et reprend des quêtes : où l'aborder, son groupe de quêtes.
 #[derive(Clone, Debug)]
 pub struct Giver {
     pub pos: Pos,
     pub group: u32,
+    pub object: Option<u32>,
+}
+
+/// Objets du monde qui portent l'événement de quête (table `quest_object`).
+pub async fn quest_objects(ctx: &WorldCtx) -> Vec<u32> {
+    match ctx.db.world.rows("SELECT object_id FROM quest_object", ()).await {
+        Ok(rows) => rows.into_iter().filter_map(|r| r.get::<u32, _>(0)).collect(),
+        Err(e) => {
+            crate::warn!("[archbot] objets du monde à quêtes illisibles : {e}");
+            Vec::new()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -91,7 +107,7 @@ fn from_quest(t: &QuestTemplate, item: u32, n: i64) -> bool {
 const PURCHASE_MARGIN: f64 = 1.3;
 
 impl QuestBoard {
-    pub fn build(ctx: &WorldCtx, st: &WorldState) -> Self {
+    pub fn build(ctx: &WorldCtx, st: &WorldState, quest_objects: &[u32]) -> Self {
         let mut spawns: HashMap<u32, Vec<(Pos, i32)>> = HashMap::new();
         for m in st.monsters.monsters.iter().filter(|m| m.owner.is_none() && m.spawn_id != 0 && st.monsters.attackable(m)) {
             spawns.entry(m.tid).or_default().push((to_pos(m.home), m.level as i32));
@@ -99,14 +115,28 @@ impl QuestBoard {
         let mut givers = Vec::new();
         let mut objects: HashMap<u32, Pos> = HashMap::new();
         let mut suitable = HashSet::new();
+        // Donneurs : PNJ de quête, puis objets du monde à quêtes (où les aborder, groupe, objet).
+        let mut sources: Vec<(Pos, u32, Option<u32>)> = Vec::new();
+        for npc in &ctx.npcs.npcs {
+            let Some(ev) = npc.events.iter().find(|e| e.function == event_function::QUEST) else { continue };
+            let Some(group) = ev.param("QuestGroupID").and_then(|g| g.trim().parse::<u32>().ok()) else { continue };
+            if let Some(pos) = approach(ctx, npc) {
+                sources.push((pos, group, None));
+            }
+        }
+        for &id in quest_objects {
+            // (Beaucoup d'objets à quêtes ne servent qu'au ramassage : groupe sans quête à donner ni à reprendre.)
+            if let Some((group, at)) = ctx.quests.object(id).filter(|(g, _)| ctx.quests.group(*g).is_some_and(|(give, confirm)| !give.is_empty() || !confirm.is_empty())) {
+                if let Some(pos) = approach_at(ctx, at) {
+                    sources.push((pos, group, Some(id)));
+                }
+            }
+        }
         // Objets à rapporter qui ne viennent pas de la quête : achetables s'ils se vendent en or quelque part.
-        // (Quêtes données par un PNJ de quête : celles que les bots peuvent prendre.)
-        let wanted: HashSet<u32> = ctx
-            .npcs
-            .npcs
+        // (Quêtes données par un PNJ de quête ou un objet du monde : celles que les bots peuvent prendre.)
+        let wanted: HashSet<u32> = sources
             .iter()
-            .filter_map(|npc| npc.events.iter().find(|e| e.function == event_function::QUEST)?.param("QuestGroupID")?.trim().parse::<u32>().ok())
-            .filter_map(|g| ctx.quests.group(g).map(|(give, _)| give.clone()))
+            .filter_map(|(_, g, _)| ctx.quests.group(*g).map(|(give, _)| give.clone()))
             .flatten()
             .filter_map(|tid| ctx.quests.get(tid))
             .filter_map(|t| t.item.filter(|(item, n)| !from_quest(t, *item, *n)).map(|(item, _)| item))
@@ -115,11 +145,8 @@ impl QuestBoard {
         for (item, at) in super::merchant::vendors(ctx, &wanted) {
             vendors.entry(item).or_default().push(at);
         }
-        for npc in &ctx.npcs.npcs {
-            let Some(ev) = npc.events.iter().find(|e| e.function == event_function::QUEST) else { continue };
-            let Some(group) = ev.param("QuestGroupID").and_then(|g| g.trim().parse::<u32>().ok()) else { continue };
+        for (pos, group, object) in sources {
             let Some((give, _)) = ctx.quests.group(group) else { continue };
-            let Some(pos) = approach(ctx, npc) else { continue };
             for tid in give {
                 let Some(t) = ctx.quests.get(*tid).filter(|t| doable(t, |i| vendors.contains_key(&i))) else { continue };
                 if !t.hunts.iter().flatten().all(|h| spawns.contains_key(&h.monster)) {
@@ -140,7 +167,7 @@ impl QuestBoard {
                     suitable.insert(*tid);
                 }
             }
-            givers.push(Giver { pos, group });
+            givers.push(Giver { pos, group, object });
         }
         QuestBoard { givers, spawns, objects, vendors, suitable }
     }
@@ -291,23 +318,42 @@ fn quest_packet(fields: Fields) -> anyhow::Result<archcore_net::Packet> {
 }
 
 /// PNJ de quête à portée qui donne (`give`) ou reprend la quête `tid` : son rang dans la liste des PNJ.
-fn giver_near(ctx: &WorldCtx, st: &WorldState, sid: u32, tid: u32, give: bool) -> Option<usize> {
+/// Donneur à portée : un PNJ (son rang dans le registre) ou un objet du monde (son numéro).
+enum Source {
+    Npc(usize),
+    Object(u32),
+}
+
+fn giver_near(ctx: &WorldCtx, st: &WorldState, board: Option<&QuestBoard>, sid: u32, tid: u32, give: bool) -> Option<Source> {
     let p = st.players.get(&sid)?;
     let at = p.ch.pos();
-    ctx.npcs
+    let has = |group: u32| ctx.quests.group(group).is_some_and(|(offered, confirmed)| (if give { offered } else { confirmed }).contains(&tid));
+    let reach = crate::world::npc_events::range::QUEST;
+    let npc = ctx
+        .npcs
         .npcs
         .iter()
         .enumerate()
         .filter_map(|(i, npc)| {
             let ev = npc.events.iter().find(|e| e.function == event_function::QUEST)?;
             let group = ev.param("QuestGroupID")?.trim().parse::<u32>().ok()?;
-            let (offered, confirmed) = ctx.quests.group(group)?;
-            (if give { offered } else { confirmed }).contains(&tid).then_some(())?;
+            has(group).then_some(())?;
             let d = crate::world::combat::dist2d(npc.pos, at);
-            (d <= crate::world::npc_events::range::QUEST).then_some((d, i))
+            (d <= reach).then_some((d, Source::Npc(i)))
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, i)| i)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    let object = board.into_iter().flat_map(|b| b.givers.iter()).filter_map(|g| {
+        let id = g.object?;
+        let (group, pos) = ctx.quests.object(id)?;
+        has(group).then_some(())?;
+        // Un peu de marge sous la portée : la position du bot avance entre deux tours.
+        let d = crate::world::combat::dist2d(pos, at);
+        (d <= reach - 100.0).then_some((d, Source::Object(id)))
+    }).min_by(|a, b| a.0.total_cmp(&b.0));
+    match (npc, object) {
+        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a.1 } else { b.1 }),
+        (a, b) => a.or(b).map(|x| x.1),
+    }
 }
 
 /// Prise (`Accept`), remise (`Complete`) ou abandon (`Abandon`) d'une quête.
@@ -319,7 +365,7 @@ pub enum Step {
 }
 
 /// Passage chez le PNJ à portée (ou abandon depuis le journal) ; rien si aucun PNJ n'est à portée.
-pub async fn act(world: &World, st: &mut WorldState, sid: u32, tid: u32, step: Step) -> anyhow::Result<()> {
+pub async fn act(world: &World, st: &mut WorldState, board: Option<&QuestBoard>, sid: u32, tid: u32, step: Step) -> anyhow::Result<()> {
     let ctx = &world.ctx;
     let Some(p) = st.players.get(&sid).filter(|p| p.in_game && !p.dead) else { return Ok(()) };
     let (cid, name) = (p.ch.id, p.ch.name.clone());
@@ -330,16 +376,29 @@ pub async fn act(world: &World, st: &mut WorldState, sid: u32, tid: u32, step: S
         info!("[archbot] {name} abandonne la quête « {qname} » (elle n'avançait pas)");
         return Ok(());
     }
-    let Some(i) = giver_near(ctx, st, sid, tid, step == Step::Accept) else {
+    let Some(source) = giver_near(ctx, st, board, sid, tid, step == Step::Accept) else {
         info!("[archbot] {name} : aucun PNJ à portée pour la quête « {qname} »");
         return Ok(());
     };
-    let npc = &ctx.npcs.npcs[i];
-    let ev = npc.events.iter().find(|e| e.function == event_function::QUEST).expect("événement de quête");
-    let base = build_mini(&mini::EVENT_BASE, &Fields::new(&mini::EVENT_BASE).with(0, 3).with(1, npc.cid).with(2, ev.event_id).with(3, event_function::QUEST));
-    // Fenêtre des quêtes du PNJ, comme le client avant de prendre ou de rendre.
+    let (base, who, reach) = match source {
+        Source::Npc(i) => {
+            let npc = &ctx.npcs.npcs[i];
+            let ev = npc.events.iter().find(|e| e.function == event_function::QUEST).expect("événement de quête");
+            (build_mini(&mini::EVENT_BASE, &Fields::new(&mini::EVENT_BASE).with(0, 3).with(1, npc.cid).with(2, ev.event_id).with(3, event_function::QUEST)), npc.name.clone(), None)
+        }
+        Source::Object(id) => (
+            build_mini(&mini::EVENT_BASE, &Fields::new(&mini::EVENT_BASE).with(0, crate::world::npcs::BASE_TYPE_OBJECT).with(1, id).with(3, event_function::QUEST)),
+            format!("l'objet du monde {id}"),
+            Some(crate::world::npc_events::range::QUEST as i64),
+        ),
+    };
+    // Fenêtre des quêtes du PNJ ou de l'objet, comme le client avant de prendre ou de rendre.
     let es = &schema::EVENT_QUEST;
-    q::on_event(ctx, st, sid, &decode_packet(es, &build_packet(es, &Fields::new(es).with(0, 0).with(1, base.clone()).with(2, cid)))?);
+    let mut window = Fields::new(es).with(0, 0).with(1, base.clone()).with(2, cid);
+    if let Some(r) = reach {
+        window = window.with(3, r);
+    }
+    q::on_event(ctx, st, sid, &decode_packet(es, &build_packet(es, &window))?);
     match step {
         Step::Accept => {
             if st.players.get(&sid).is_some_and(|p| p.quests.active(tid).is_some()) {
@@ -347,13 +406,13 @@ pub async fn act(world: &World, st: &mut WorldState, sid: u32, tid: u32, step: S
             }
             q::on_packet(ctx, st, sid, &quest_packet(Fields::new(s).with(0, q::op::ACCEPT).with(1, cid).with(2, base).with(4, tid))?).await?;
             let ok = st.players.get(&sid).is_some_and(|p| p.quests.active(tid).is_some());
-            info!("[archbot] {name} {} la quête « {qname} » chez {}", if ok { "prend" } else { "ne peut pas prendre" }, npc.name);
+            info!("[archbot] {name} {} la quête « {qname} » chez {who}", if ok { "prend" } else { "ne peut pas prendre" });
         }
         Step::Complete => {
             let choice = if ctx.quests.get(tid).is_some_and(|t| !t.choices.is_empty()) { 0 } else { -1 };
             q::on_packet(ctx, st, sid, &quest_packet(Fields::new(s).with(0, q::op::COMPLETE).with(1, cid).with(2, base).with(4, tid).with(7, choice))?).await?;
             let ok = st.players.get(&sid).is_some_and(|p| p.quests.done.contains(&tid));
-            info!("[archbot] {name} {} la quête « {qname} » chez {}", if ok { "rend" } else { "ne peut pas rendre" }, npc.name);
+            info!("[archbot] {name} {} la quête « {qname} » chez {who}", if ok { "rend" } else { "ne peut pas rendre" });
         }
         Step::Abandon => {}
     }

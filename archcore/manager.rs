@@ -308,8 +308,10 @@ impl Manager {
             self.portals = Some(n);
         }
         if self.cfg.quests && self.quests.is_none() {
-            let b = quests::QuestBoard::build(&world.ctx, st);
-            info!("[archbot] {} PNJ de quête, {} quête(s) à la portée des bots, {} objet(s) du monde où ramasser, {} objet(s) de quête en boutique", b.givers.len(), b.suitable.len(), b.objects.len(), b.vendors.len());
+            let objs = quests::quest_objects(&world.ctx).await;
+            let b = quests::QuestBoard::build(&world.ctx, st, &objs);
+            let from_objects = b.givers.iter().filter(|g| g.object.is_some()).count();
+            info!("[archbot] {} PNJ de quête et {from_objects} objet(s) du monde qui donnent ou reprennent des quêtes, {} quête(s) à la portée des bots, {} objet(s) du monde où ramasser, {} objet(s) de quête en boutique", b.givers.len() - from_objects, b.suitable.len(), b.objects.len(), b.vendors.len());
             self.quests = Some(b);
         }
         let mut thought = 0usize;
@@ -362,7 +364,7 @@ impl Manager {
             };
             thought += 1;
             for a in actions {
-                if let Err(e) = actions::execute(world, st, sid, a, &mut self.metrics, self.cfg.debug).await {
+                if let Err(e) = actions::execute(world, st, sid, a, &mut self.metrics, self.cfg.debug, self.quests.as_ref()).await {
                     self.metrics.record_error();
                     warn!("[archbot] #{sid} : {e:#}");
                 }

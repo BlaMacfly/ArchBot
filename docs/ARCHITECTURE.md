@@ -152,6 +152,9 @@ quêtes à leur début), dont les objets du monde où ramasser sont à 30 000 un
 les reprend, coin le plus proche où chasser ce qu'il reste, objet du monde le plus proche où ramasser ce qu'il reste, marchand le plus proche où acheter l'objet qui manque ; `MonsterView::quest` marque les monstres qu'elles
 demandent encore. Prise, remise (première récompense au choix) et abandon rejouent les paquets du client
 (AGPMEVENTQUEST op 0, puis AGPMQUEST op 0, 2 ou 6 ; op 11 sur l'objet du monde pour un ramassage ; boutique AgcmEventNPCTrade pour un achat) : tous les contrôles restent ceux de `world/quests.rs`.
+Donneurs : les PNJ de quête et les objets du monde dont le groupe donne ou reprend une quête (`quest_object`, lue
+par `quests::quest_objects` au premier tour, ArchCore ne les énumérant pas) ; un objet se désigne par l'EVENT_BASE
+{ type 1, numéro de l'objet, -, 27 }, champ 3 d'AGPMEVENTQUEST à 1600, à 1500 unités au plus.
 
 **Marchands** (`ArchBot.Shopping`, `archcore/merchant.rs`). L'adaptateur recense au premier tour les PNJ dont la
 boutique vend une potion de vie (au prix en or seul) et un point praticable où les aborder ; il propose à chaque bot

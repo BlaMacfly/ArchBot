@@ -226,6 +226,11 @@ tank (« Zeidrirn (niveau 7, tank) mène Cydeigia (dégâts) ») ; derrière un 
 « dégâts » visent une cible que le chef frappe déjà (les 3 autres : ripostes) ; 0 erreur ; `sim bots` 16 PASS sur 16.
 Krishaegu (DragonScion, niveau 2) n'a pas combattu : son village de départ n'a ni terrain de chasse ni portail.
 
+Quêtes des objets du monde (20 bots, 10 min, puis un essai dirigé) : 380 PNJ et 51 objets du monde donneurs, 2 657
+quêtes à la portée des bots ; ces quêtes demandant le niveau 28 au moins, aucune n'est prise par les bots de test.
+Cybrudrun passée orque de niveau 52 près d'Ivory Grave, « Strange Signs » en cours : la rend à l'objet 152502319,
+y prend « Crisis of Ivory Grave Village » puis part chasser le Suddener ; 0 erreur ; `sim bots` 16 PASS sur 16.
+
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de
 travail.

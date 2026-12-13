@@ -1,5 +1,12 @@
 # Journal des versions
 
+## Non publié — 2026-12-13 (quêtes des objets du monde)
+
+- **Objets du monde donneurs de quêtes** : les objets qui portent l'événement de quête (table `quest_object`, lue au
+  premier tour : 51 donnent ou reprennent des quêtes, de niveau 28 à 75) servent de donneurs comme les PNJ. Le bot
+  s'en approche et rejoue les paquets du client (EVENT_BASE { type 1, numéro de l'objet, -, 27 }, portée 1600) ; une
+  quête qu'un objet reprend peut désormais être prise. 2 657 quêtes à la portée des bots.
+
 ## Non publié — 2026-12-13 (rôles en combat)
 
 - **Rôles actifs dans les groupes de bots** : un chef tank s'en prend d'abord au monstre qui attaque un membre du groupe,
