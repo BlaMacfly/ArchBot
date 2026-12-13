@@ -11,10 +11,11 @@
   le plus proche, jusqu'à trois fois `MaxTravelUnits` ; plus loin, ou sans de quoi en payer cent, il ne chasse plus :
   il fuit qui l'attaque et explore. Les flèches et carreaux coûtent 0,1 pièce dans les données ; ArchCore importe ce
   prix arrondi à 0, ils sont donc gratuits pour l'instant (à corriger côté ArchCore). Un objet du sac usé n'est pas réparé (seulement ce qui est porté).
-- **Quêtes** : un bot autonome ne prend que des quêtes de chasse (monstres à tuer, au plus un objet qu'ils laissent),
-  1 137 des 3 235 quêtes de Webzen sur le serveur de test : ni ramassage sur un objet du monde (op 11), ni objet à
-  trouver ou à porter à un autre PNJ, ni quête qui remet un objet au départ ; une suite de quêtes s'arrête donc à la
-  première étape qui n'est pas de la chasse. Il choisit le PNJ le plus proche (à vol d'oiseau) qui en propose une de
+- **Quêtes** : un bot autonome prend des quêtes de chasse (monstres à tuer, au plus un objet qu'ils laissent) et de
+  messager (parler à un PNJ, lui porter l'objet remis au départ), 1 882 des 3 235 quêtes de Webzen ; pas de ramassage
+  sur un objet du monde (op 11), pas d'objet à acheter ou à trouver ailleurs (potions, matériaux) : une suite de quêtes
+  s'arrête à la première de ces étapes. En tenant compte des suites, environ 670 quêtes sont à sa portée. Un bot
+  avancé recommence les suites à leur début (monstres faibles compris). Il choisit le PNJ le plus proche (à vol d'oiseau) qui en propose une de
   son niveau, prend la première récompense au choix, ne lit pas les dialogues et ne suit pas les quêtes à l'écran.
   Les compagnons n'en prennent pas.
 - **Pas de PvP, pas de montures, pas de guildes** pour les bots ; pas de parchemin de retour ni de téléportation hors
@@ -56,7 +57,7 @@
 - Achat d'équipement chez les marchands ; marchands et réparation pour les compagnons.
 - Enchaînement de plusieurs portails, parchemins de retour.
 - Rôles tank / dégâts / soutien actifs, groupes de bots autonomes, purges et résurrection des alliés.
-- Quêtes de ramassage (objets du monde) et de messager (objet à porter à un autre PNJ).
+- Quêtes de ramassage (objets du monde) et d'objets à acheter ou à trouver.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
 - Rotation jour/nuit de la population, horaires.
 - Mesures de charge intégrées (CPU du processus, mémoire) dans `/bot stats`.

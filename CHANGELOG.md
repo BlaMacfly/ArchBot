@@ -1,5 +1,27 @@
 # Journal des versions
 
+## Non publié — 2026-12-13 (quêtes de messager)
+
+- **Quêtes de messager** : un bot prend aussi les quêtes sans rien à tuer ni à réunir, sinon l'objet remis au départ,
+  et les rend au PNJ qui les reprend (1 882 quêtes à sa portée au lieu de 1 137). Les suites de quêtes avancent donc
+  au-delà de leurs étapes de messager (The Human Village, The Lost Anchor, Retrieve the Anchor…).
+- Un bot avancé reprend les suites à leur début : les monstres demandés par une quête comptent même sous sa fenêtre de
+  niveau (ils restent ignorés sinon), et une quête n'est plus écartée parce que ses monstres sont trop faibles. Sur le
+  serveur principal (bots de niveau 9 à 22), aucune quête n'était prise : celles de leur niveau exigent la précédente.
+- Correctifs du lot précédent : une quête remplie juste après sa prise n'était rendue qu'au bout de dix minutes (délai
+  de la prise appliqué à la remise) ; un bot revenait prendre une quête déjà en cours tant que l'offre de l'hôte
+  n'était pas refaite.
+- Vérifié : ArchBot 74 tests (2 scénarios de plus, 1 test de ciblage), ArchCore patché 422 tests, `sim bots` 16/16 ;
+  20 bots (dont cinq de niveau 15) pendant 12 min : 49 quêtes prises, 38 rendues, aucun refus, 0 erreur. Patch
+  d'ArchCore inchangé.
+
+EN — Messenger quests: bots also take quests with nothing to kill or collect but the item given at the start, and
+return them to the NPC that takes them back (1,882 quests instead of 1,137), so quest chains go past their messenger
+steps. An advanced bot restarts chains from the beginning: monsters a quest asks for count even below its level
+window. Fixes: a quest completed right after it was taken was returned only ten minutes later; a bot could go back
+for a quest it already had. 74 engine tests, 422 patched ArchCore tests, `sim bots` 16/16, live run with 20 bots
+(five of them level 15) for 12 minutes: 49 quests taken, 38 returned, no error.
+
 ## Non publié — 2026-12-12 (quêtes)
 
 - **Quêtes de chasse** (`ArchBot.Quests`, `ArchBot.MaxQuests` = 3) : un bot autonome prend chez le PNJ le plus proche

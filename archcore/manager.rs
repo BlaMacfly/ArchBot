@@ -287,7 +287,7 @@ impl Manager {
         }
         if self.cfg.quests && self.quests.is_none() {
             let b = quests::QuestBoard::build(&world.ctx, st);
-            info!("[archbot] {} PNJ de quête, {} quête(s) de chasse à la portée des bots", b.givers.len(), b.suitable.len());
+            info!("[archbot] {} PNJ de quête, {} quête(s) de chasse ou de messager à la portée des bots", b.givers.len(), b.suitable.len());
             self.quests = Some(b);
         }
         let mut thought = 0usize;
@@ -311,7 +311,7 @@ impl Manager {
                         (Some(n), Some(g)) => n.routes(&world.ctx, g, pl.ch.level, self.cfg.target_level_below, self.cfg.target_level_above, pl.factors.ftype[0] as i64, perception::to_pos(pl.ch.pos())),
                         _ => Vec::new(),
                     };
-                    e.quest_offer = self.quests.as_ref().and_then(|b| b.offer(&world.ctx, pl, self.cfg.max_travel_units, self.cfg.target_level_below, self.cfg.target_level_above));
+                    e.quest_offer = self.quests.as_ref().and_then(|b| b.offer(&world.ctx, pl, self.cfg.max_travel_units, self.cfg.target_level_above));
                     e.grounds_for = Some((pl.ch.level, now));
                 }
             }

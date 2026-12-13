@@ -195,6 +195,12 @@ Quêtes (`ARCHCORE_TRACE=1`, 20 bots de niveau 2 à 7, 15 min) : 380 PNJ de quê
 des bots recensés ; 21 quêtes prises chez 4 PNJ (Rembrandt, Terran, Bosren, Morien : The Human Village, Hunting Green
 Mold, Worry of Bosren, Bat's Ring), 11 rendues contre leur récompense (dont deux Bat's Ring, où l'objet laissé par les
 monstres est réuni), aucune prise ni remise refusée, aucun abandon ; 0 erreur ; `sim bots` 16 PASS sur 16.
+Quêtes de messager (20 bots, dont cinq passés au niveau 15 en base, 12 min) : 1 882 quêtes de chasse ou de messager
+recensées ; 49 quêtes prises, 38 rendues, aucun refus, aucun abandon ; les bots de niveau 15 suivent la suite
+d'Anchorville (Dispatching Delegates, The Human Village, The Lost Anchor, Retrieve the Anchor), des messages portés à
+un autre PNJ (Deliver the Magical Medicine, Fortune Teller of Norine avec la carte remise au départ) ; 0 erreur ;
+`sim bots` 16 PASS sur 16. Un premier essai avait montré des bots revenus prendre une quête déjà en cours (offre de
+l'hôte pas encore refaite) : corrigé.
 
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de

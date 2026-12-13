@@ -648,6 +648,7 @@ fn quete_prise_remplie_et_rendue() {
     assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; trace : {:?}", brain.stats, sim.trace);
     assert_eq!(brain.stats.quests_taken, 1);
     assert_eq!(brain.stats.quests_done, 1);
+    assert_eq!(sim.actions.get("quest_accept").copied(), Some(1), "pas de retour chez le PNJ pour une quête déjà prise");
     assert_eq!(sim.me.money, 1100, "récompense reçue");
     assert!(sim.quests.is_empty() && sim.quest_offer.is_none());
     assert!(brain.status_line().contains("1 quête(s) prise(s), 1 rendue(s)"));
@@ -684,4 +685,31 @@ fn quete_abandonnee_si_elle_n_avance_pas() {
     assert_eq!(sim.quests_abandoned, 1, "{:?} ; actions : {:?}", brain.stats, sim.actions);
     assert_eq!(brain.stats.quests_abandoned, 1);
     assert!(sim.quests.is_empty());
+}
+
+/// Quête de messager : prise chez un PNJ, rendue aussitôt chez un autre, à 6000 unités.
+#[test]
+fn quete_de_messager_portee_a_un_autre_pnj() {
+    let mut sim = monde_aux_quetes();
+    let giver = Pos::new(-2000.0, 0.0, 0.0);
+    let other = Pos::new(-2000.0, 0.0, 6000.0);
+    sim.quest_offer = Some(QuestOffer { id: 3, giver });
+    sim.quest_template = Some(SimQuest { id: 3, need: 0, kills: 0, mobs: Vec::new(), turn_in: other, area: other });
+    let mut brain = Brain::new(65);
+    sim.run(&mut brain, &cfg(), 300.0, 0.5);
+    assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; actions : {:?}", brain.stats, sim.actions);
+    assert_eq!(brain.stats.quests_done, 1);
+    assert!(sim.me.pos.dist2d(other) < 8000.0);
+}
+
+/// Bot de niveau 20 et quête de début de suite : les monstres de niveau 3 qu'elle demande sont chassés quand même
+/// (les autres monstres de niveau 3 restent ignorés).
+#[test]
+fn quete_de_debut_de_suite_pour_un_bot_avance() {
+    let mut sim = monde_aux_quetes();
+    sim.me.level = 20;
+    let mut brain = Brain::new(66);
+    sim.run(&mut brain, &cfg(), 900.0, 0.5);
+    assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; trace : {:?}", brain.stats, sim.trace);
+    assert!(sim.mobs.iter().filter(|m| (0x5000_0300..0x5000_0400).contains(&m.id)).all(|m| m.alive), "monstres ordinaires trop faibles ignorés");
 }

@@ -365,9 +365,10 @@ impl Sim {
                 }
                 Action::AcceptQuest(id) => {
                     if let (Some(o), Some(t)) = (self.quest_offer, self.quest_template.clone()) {
-                        if o.id == *id && o.giver.dist2d(self.me.pos) <= 650.0 && !self.quests_refused {
+                        // Comme le serveur : refus d'une quête déjà en cours. L'offre reste jusqu'à la remise, comme celle
+                        // de l'hôte, refaite plus tard.
+                        if o.id == *id && o.giver.dist2d(self.me.pos) <= 650.0 && !self.quests_refused && !self.quests.iter().any(|q| q.id == *id) {
                             self.quests.push(t);
-                            self.quest_offer = None;
                         }
                     }
                 }
@@ -375,6 +376,7 @@ impl Sim {
                     if let Some(i) = self.quests.iter().position(|q| q.id == *id && q.kills >= q.need && q.turn_in.dist2d(self.me.pos) <= 650.0) {
                         self.quests.remove(i);
                         self.quests_done += 1;
+                        self.quest_offer = None;
                         self.me.money += 100;
                     }
                 }

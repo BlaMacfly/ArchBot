@@ -1211,8 +1211,10 @@ impl Brain {
             }
         }
         // Une quête de plus, si le journal du bot en a la place.
-        if quest_ok && (p.quests.len() as u32) < cfg.max_quests {
-            if let Some(o) = p.quest_offer.filter(|o| !skipped(o.id)) {
+        // (Une place dans le sac : certaines quêtes remettent un objet à porter.)
+        if quest_ok && (p.quests.len() as u32) < cfg.max_quests && p.me.free_slots >= 1 {
+            // (Une offre déjà prise, que l'hôte n'a pas encore refaite, n'est pas reprise.)
+            if let Some(o) = p.quest_offer.filter(|o| !skipped(o.id) && !p.quests.iter().any(|q| q.id == o.id)) {
                 return Some((o.giver, Errand::TakeQuest(o.id)));
             }
         }
@@ -1237,6 +1239,8 @@ impl Brain {
                     if self.errand_kind == Errand::TakeQuest(q.id) || self.quest_skip.iter().any(|(id, _)| *id == q.id) {
                         self.stats.quests_taken += 1;
                     }
+                    // Prise réussie : le délai posé à la prise ne retient pas sa remise.
+                    self.quest_skip.retain(|(id, _)| *id != q.id);
                     self.quest_seen.push((q.id, now, q.done));
                 }
             }

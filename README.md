@@ -88,8 +88,8 @@ tests/          engine scenarios in a simulated world (movement, obstacles, comb
 | Persistence (characters kept and resumed at next start), rotation, GM commands, metrics | ✅ live server |
 | Load: 1 → 100 bots on a live test server | ✅ 100 bots: 9.6 ms per AI tick on average (max 22.8 ms), process under 0.25 % of a 16-core machine, +0.7 MB — see docs/TESTS.md |
 | ArchCore `6b1bf96` (Webzen quests, titles, masteries, 64-bit XP curve 1-121, Gacha) | ✅ live test server, 9 November 2026: 17 min, 12 to 20 autonomous bots + 1 companion, 16/16 end-to-end checks, 8/8 companion checks (12 min), 360 kills, 1 104 pickups, 2 deaths and resurrections, 5 000 000 000 XP counted (64 bits), 0 module error, process at 0.08 % CPU on average |
-| Hunting quests (taken from NPCs, monsters hunted, quest returned for the reward) | ✅ engine tests + live test server, 12 December 2026 |
-| Gathering and messenger quests, titles, Gacha | ⚪ ignored by bots (nothing breaks) |
+| Hunting and messenger quests (taken from NPCs, monsters hunted or item carried, quest returned for the reward, quest chains followed) | ✅ engine tests + live test server, 13 December 2026 |
+| Gathering quests and items to buy or find, titles, Gacha | ⚪ ignored by bots (nothing breaks) |
 | Rendering in the real ArchLord client | ⚪ not verified yet (only what the server sends to a simulated client) |
 | Hunting grounds by level, trips to merchants (potions and arrows bought, useless loot sold) and to repairers (worn gear) | ✅ engine tests + live test server, 11 December 2026 |
 | Portals to far hunting grounds (one trip, fee paid) | ✅ engine tests + live test server, 12 December 2026 |
@@ -240,8 +240,8 @@ tests/          scénarios du moteur dans un monde simulé (déplacement, obstac
 | Persistance (personnages gardés et repris), rotation, commandes MJ, métriques | ✅ serveur |
 | Charge : 1 → 100 bots sur un serveur de test | ✅ 100 bots : 9,6 ms par tour d'IA en moyenne (max 22,8 ms), processus sous 0,25 % d'une machine à 16 cœurs, +0,7 Mo — docs/TESTS.md |
 | ArchCore `6b1bf96` (quêtes, titres, maîtrises de Webzen, courbe d'expérience 1-121 en 64 bits, Gacha) | ✅ serveur de test, 9 novembre 2026 : 17 min, 12 à 20 bots autonomes + 1 compagnon, 16/16 vérifications de bout en bout, 8/8 pour le compagnon (12 min), 360 victoires, 1 104 ramassages, 2 morts et résurrections, 5 000 000 000 points d'expérience comptés (64 bits), 0 erreur du module, processus à 0,08 % de CPU en moyenne |
-| Quêtes de chasse (prises auprès des PNJ, monstres chassés, quête rendue contre la récompense) | ✅ tests du moteur + serveur de test, 12 décembre 2026 |
-| Quêtes de ramassage et de messager, titres, Gacha | ⚪ ignorés par les bots (rien ne casse) |
+| Quêtes de chasse et de messager (prises auprès des PNJ, monstres chassés ou objet porté, quête rendue contre la récompense, suites de quêtes suivies) | ✅ tests du moteur + serveur de test, 13 décembre 2026 |
+| Quêtes de ramassage et objets à acheter ou à trouver, titres, Gacha | ⚪ ignorés par les bots (rien ne casse) |
 | Rendu dans le vrai client ArchLord | ⚪ pas encore vérifié (seulement ce que le serveur envoie à un client simulé) |
 | Terrains de chasse par niveau, courses chez le marchand (potions et flèches achetées, butin sans usage vendu) et chez le réparateur (équipement usé) | ✅ tests du moteur + serveur de test, 11 décembre 2026 |
 | Portails vers les terrains de chasse lointains (un trajet, prix payé) | ✅ tests du moteur + serveur de test, 12 décembre 2026 |

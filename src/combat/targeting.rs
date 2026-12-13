@@ -33,7 +33,8 @@ pub fn eligible(me: &SelfView, m: &MonsterView, cfg: &BotConfig, blacklist: &[En
     m.alive
         && m.attackable
         && !blacklist.contains(&m.id)
-        && m.level >= me.level - cfg.target_level_below
+        // Un monstre qu'une quête demande compte même trop faible (début d'une suite de quêtes).
+        && (m.level >= me.level - cfg.target_level_below || m.quest)
         && m.level <= me.level + cfg.target_level_above
         && (!m.aggro_others || m.aggro_party || m.aggro_me)
         && me.pos.dist2d(m.pos) <= cfg.scan_radius
@@ -119,6 +120,19 @@ mod tests {
         mobs2[0].aggro_party = true;
         mobs2[0].aggro_others = true;
         assert_eq!(pick_autonomous(&me, &mobs2, &cfg, &[]), Some(1));
+    }
+
+    #[test]
+    fn monstre_de_quete_trop_faible() {
+        let cfg = BotConfig::default();
+        let me = SelfView { level: 20, ..Default::default() };
+        // Trop faible : écarté, sauf s'il est demandé par une quête ; trop fort : écarté même pour une quête.
+        assert!(!eligible(&me, &mob(1, 100.0, 2), &cfg, &[]));
+        assert!(eligible(&me, &MonsterView { quest: true, ..mob(1, 100.0, 2) }, &cfg, &[]));
+        assert!(!eligible(&me, &MonsterView { quest: true, ..mob(2, 100.0, 40) }, &cfg, &[]));
+        // Le monstre de quête passe devant un monstre ordinaire un peu plus proche.
+        let mobs = vec![mob(3, 600.0, 20), MonsterView { quest: true, ..mob(4, 2000.0, 20) }];
+        assert_eq!(pick_autonomous(&me, &mobs, &cfg, &[]), Some(4));
     }
 
     #[test]
