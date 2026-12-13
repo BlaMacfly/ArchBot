@@ -35,7 +35,7 @@ signalée ; tout est écrit dans le journal du serveur. Chaque clé est lue par 
 | `ArchBot.Shopping` | 1 | 0, 1 | Un bot autonome à court de potions, ou au sac presque plein, va chez le marchand : vente du butin sans usage, achat de potions |
 | `ArchBot.PotionStock` | 20 | 0–200 | Potions de vie visées après un passage (la moitié en mana pour un lanceur de sorts) ; retour au marchand au quart |
 | `ArchBot.AmmoStock` | 1000 | 0–20000 | Munitions (flèches, carreaux) visées après un passage chez le marchand pour un bot à l'arc ou à l'arbalète ; il y retourne au quart ou moins |
-| `ArchBot.Quests` | 1 | 0, 1 | Un bot autonome prend des quêtes de chasse, de ramassage ou de messager auprès des PNJ, les remplit et va les rendre |
+| `ArchBot.Quests` | 1 | 0, 1 | Un bot autonome prend des quêtes de chasse, de ramassage ou de messager auprès des PNJ, les remplit (en achetant l'objet à rapporter s'il se vend en or) et va les rendre |
 | `ArchBot.MaxQuests` | 3 | 0–10 | Quêtes en cours au plus pour un bot |
 | `ArchBot.Repairs` | 1 | 0, 1 | Un bot autonome à l'équipement porté usé va le faire réparer (forgeron, éleveur) |
 | `ArchBot.RepairBelowPercent` | 20 | 1–90 | Durabilité restante (pour cent) d'un objet porté sous laquelle il y va (le client avertit sous 21 %) |

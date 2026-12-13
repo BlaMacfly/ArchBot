@@ -1,5 +1,25 @@
 # Journal des versions
 
+## Non publié — 2026-12-13 (objets de quête achetés)
+
+- **Achat d'objets de quête** : quand une quête demande de rapporter un objet vendu en or chez un marchand (potion,
+  arme, nourriture), le bot fait le reste de la quête, va l'acheter chez le marchand le plus proche, puis rend la quête.
+  Il ne prend une telle quête que s'il peut la payer (prix avec 30 % de marge pour la taxe) ; l'objet acheté n'est
+  jamais revendu. 2 633 quêtes à sa portée au lieu de 2 462 (environ 1 750 en tenant compte des suites, au lieu de
+  1 380).
+- **Correctif** : un archer qui portait un arc et une arbalète du même niveau changeait d'arme toutes les 30 s (chaque
+  arme à deux mains laissait l'autre main vide, prise pour une place libre). Un objet n'est plus porté que s'il dépasse
+  tout ce qu'il ôterait, et un objet ainsi écarté peut être vendu.
+- Vérifié : ArchBot 77 tests (1 scénario de plus), ArchCore patché 422 tests, `sim bots` 16/16 ; 20 bots pendant 15
+  min : 66 quêtes prises, 46 rendues, 3 achats pour une quête, 0 erreur ; 7 min de plus après le correctif, sans
+  changement d'arme en boucle. Patch d'ArchCore inchangé.
+
+EN — Quest items bought: when a quest asks for an item a merchant sells for gold, the bot buys it at the nearest
+merchant before returning the quest, and only takes such a quest when it can afford it. 2,633 quests within reach
+instead of 2,462. Fix: an archer holding a bow and a crossbow of the same level no longer swaps weapons every 30
+seconds. 77 engine tests, 422 patched ArchCore tests, `sim bots` 16/16, live run: 66 quests taken, 46 returned, 3
+quest purchases, no error.
+
 ## Non publié — 2026-12-13 (quêtes de ramassage)
 
 - **Ramassage sur les objets du monde** : un bot prend aussi les quêtes qui demandent de ramasser un objet sur un objet

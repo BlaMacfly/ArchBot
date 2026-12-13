@@ -728,7 +728,7 @@ fn quete_de_ramassage_sur_un_objet_du_monde() {
     assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; actions : {:?}", brain.stats, sim.actions);
     assert_eq!(brain.stats.quest_gathers, 3, "un ramassage par objet");
     assert_eq!(sim.actions.get("quest_gather").copied(), Some(3));
-    assert!(brain.status_line().contains("3 ramassage(s) de quête"));
+    assert!(brain.status_line().contains("3 ramassage(s) et 0 achat(s) de quête"));
 }
 
 /// Ramassage refusé par le serveur (objet introuvable) : douze essais, puis l'objet est laissé de côté.
@@ -743,4 +743,32 @@ fn ramassage_sans_effet_laisse_de_cote() {
     sim.run(&mut brain, &cfg(), 300.0, 0.5);
     assert_eq!(sim.actions.get("quest_gather").copied(), Some(12), "{:?}", sim.actions);
     assert!(brain.stats.kills > 0, "il chasse de nouveau");
+}
+
+/// Quête dont l'objet se vend en boutique : trois monstres d'abord, puis l'achat chez le marchand (à 6000 unités),
+/// enfin la remise ; sans de quoi payer, pas de course pour rien.
+#[test]
+fn objet_de_quete_achete_chez_le_marchand() {
+    let giver = Pos::new(-2000.0, 0.0, 0.0);
+    let shop = Pos::new(-2000.0, 0.0, -6000.0);
+    let make = || {
+        let mut sim = monde_aux_quetes();
+        sim.mobs.push(Mob::new(0x5000_0700, Pos::new(-1500.0, 0.0, 1200.0), 3, 40, 2));
+        sim.quest_offer = Some(QuestOffer { id: 5, giver });
+        sim.quest_template = Some(SimQuest { id: 5, need: 1, mobs: vec![0x5000_0700], area: Pos::new(-1500.0, 0.0, 1200.0), buy_need: 1, buy_at: shop, buy_cost: 300, turn_in: giver, ..Default::default() });
+        sim
+    };
+    let mut sim = make();
+    let mut brain = Brain::new(69);
+    sim.run(&mut brain, &cfg(), 600.0, 0.5);
+    assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; actions : {:?}", brain.stats, sim.actions);
+    assert_eq!(sim.actions.get("quest_buy").copied(), Some(1));
+    assert!(brain.status_line().contains("1 achat(s) de quête"));
+    // Pas assez d'argent : ni achat ni remise.
+    let mut sim = make();
+    sim.me.money = 100;
+    let mut brain = Brain::new(70);
+    sim.run(&mut brain, &cfg(), 600.0, 0.5);
+    assert_eq!(sim.actions.get("quest_buy").copied().unwrap_or(0), 0, "{:?}", sim.actions);
+    assert_eq!(sim.quests_done, 0);
 }

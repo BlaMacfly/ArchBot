@@ -12,9 +12,11 @@
   il fuit qui l'attaque et explore. Les flèches et carreaux coûtent 0,1 pièce dans les données ; ArchCore importe ce
   prix arrondi à 0, ils sont donc gratuits pour l'instant (à corriger côté ArchCore). Un objet du sac usé n'est pas réparé (seulement ce qui est porté).
 - **Quêtes** : un bot autonome prend des quêtes de chasse (monstres à tuer, objet qu'ils laissent), de ramassage
-  sur un objet du monde (op 11) et de messager (parler à un PNJ, lui porter l'objet remis au départ), 2 462 des 3 235
-  quêtes de Webzen ; pas d'objet à acheter ou à trouver ailleurs (potions, matériaux) : une suite de quêtes s'arrête à
-  la première de ces étapes. En tenant compte des suites, environ 1 380 quêtes sont à sa portée. Les quêtes données
+  sur un objet du monde (op 11) et de messager (parler à un PNJ, lui porter l'objet remis au départ) ; l'objet à
+  rapporter qui se vend en or chez un marchand (potion, arme, nourriture) est acheté juste avant la remise. 2 633 des
+  3 235 quêtes de Webzen ; pas d'objet à trouver ailleurs (vendu contre du charisme ou des pièces, fabriqué, laissé
+  par un monstre que la quête ne demande pas) : une suite de quêtes s'arrête à la première de ces étapes. En tenant
+  compte des suites, environ 1 750 quêtes sont à sa portée. Les quêtes données
   ou reprises par un objet du monde (et non un PNJ) sont ignorées. Un bot
   avancé recommence les suites à leur début (monstres faibles compris). Il choisit le PNJ le plus proche (à vol d'oiseau) qui en propose une de
   son niveau, prend la première récompense au choix, ne lit pas les dialogues et ne suit pas les quêtes à l'écran.
@@ -58,7 +60,7 @@
 - Achat d'équipement chez les marchands ; marchands et réparation pour les compagnons.
 - Enchaînement de plusieurs portails, parchemins de retour.
 - Rôles tank / dégâts / soutien actifs, groupes de bots autonomes, purges et résurrection des alliés.
-- Quêtes d'objets à acheter ou à trouver, quêtes données par un objet du monde.
+- Quêtes d'objets à trouver (fabriqués, vendus contre du charisme ou des pièces, laissés ailleurs), quêtes données par un objet du monde.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
 - Rotation jour/nuit de la population, horaires.
 - Mesures de charge intégrées (CPU du processus, mémoire) dans `/bot stats`.

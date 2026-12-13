@@ -390,6 +390,15 @@ pub struct QuestView {
     pub turn_in: Option<Pos>,
     pub area: Option<Pos>,
     pub gather: Option<Pos>,
+    /// Le reste rempli, objet à rapporter vendu en boutique : où l'acheter et ce qu'il coûtera au plus.
+    pub purchase: Option<QuestPurchase>,
+}
+
+/// Achat d'un objet de quête : marchand qui le vend (où l'aborder) et coût prévu, taxe comprise.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct QuestPurchase {
+    pub at: Pos,
+    pub cost: u64,
 }
 
 /// Quête proposée : son numéro et où aborder le PNJ qui la donne.
@@ -499,6 +508,8 @@ pub enum Action {
     AbandonQuest(u32),
     /// Près de l'objet du monde d'une quête en cours : y ramasser ce qu'elle demande (un exemplaire).
     GatherQuest(u32),
+    /// Chez le marchand : acheter l'objet que demande la quête.
+    BuyForQuest(u32),
     /// Trace pour le journal de l'hôte (mode debug).
     Note(String),
 }
@@ -528,6 +539,7 @@ impl Action {
             Action::CompleteQuest(_) => "quest_complete",
             Action::AbandonQuest(_) => "quest_abandon",
             Action::GatherQuest(_) => "quest_gather",
+            Action::BuyForQuest(_) => "quest_buy",
             Action::Note(_) => "note",
         }
     }

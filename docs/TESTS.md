@@ -205,6 +205,12 @@ Ramassage (`ARCHCORE_TRACE=1`, 20 bots dont cinq de niveau 15, 15 min) : 2 462 q
 objets du monde où ramasser recensés ; 58 quêtes prises, 46 rendues, 4 ramassages sur l'objet du monde de Materials
 for Fortune Telling (prise chez Tinklen, ramassage, remise à Tinklen), aucun ramassage ni quête refusés ; 0 erreur ;
 `sim bots` 16 PASS sur 16.
+Achats de quête (`ARCHCORE_TRACE=1`, 20 bots dont cinq de niveau 15, 15 min) : 2 633 quêtes à la portée des bots, 72
+objets de quête en boutique ; 66 quêtes prises, 46 rendues, 3 achats pour une quête (Short Sword chez Mecante pour
+Short Sword's Time, deux fois ; 2 Small Life Potion chez Giridium pour Ingredients for the dish), chaque quête rendue
+ensuite ; 0 erreur. Le même essai a montré un archer qui changeait d'arme toutes les 30 s (arc et arbalète du même
+niveau, chacun laissant l'autre main vide) : corrigé, puis 7 min de plus sans aucun changement d'arme en boucle, 3
+achats de quête, 0 erreur.
 
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de

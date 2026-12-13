@@ -87,6 +87,8 @@ pub struct BrainStats {
     pub quests_abandoned: u32,
     /// Ramassages sur un objet du monde pour une quête.
     pub quest_gathers: u32,
+    /// Achats d'un objet de quête chez un marchand.
+    pub quest_purchases: u32,
     /// Soins lancés sur un allié, renforcements lancés (sur soi ou un allié).
     pub ally_heals: u32,
     pub buffs: u32,
@@ -224,6 +226,7 @@ pub enum Errand {
     TakeQuest(u32),
     TurnIn(u32),
     Gather(u32),
+    Buy(u32),
 }
 
 impl Errand {
@@ -234,6 +237,7 @@ impl Errand {
             Errand::Repair => "repair",
             Errand::TakeQuest(_) | Errand::TurnIn(_) => "quest",
             Errand::Gather(_) => "gather",
+            Errand::Buy(_) => "quest shop",
         }
     }
 }
@@ -417,7 +421,7 @@ impl Brain {
             Mode::Companion(c) => format!("compagnon de {} ({}, {})", c.master_name, c.stance.name(), match c.order { Order::Follow => "suit".to_string(), Order::Stay(_) => "reste".to_string() }),
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand et {} chez le réparateur{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand et {} chez le réparateur{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s) et {} achat(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -437,6 +441,7 @@ impl Brain {
             self.stats.quests_done,
             self.stats.quests_abandoned,
             self.stats.quest_gathers,
+            self.stats.quest_purchases,
             self.stats.level_ups,
             self.stats.exp_gained
         )
@@ -900,6 +905,12 @@ impl Brain {
                         out.push(Action::CompleteQuest(id));
                         self.quest_skip.push((id, now + QUEST_SKIP));
                     }
+                    Errand::Buy(id) => {
+                        out.push(Action::BuyForQuest(id));
+                        self.stats.quest_purchases += 1;
+                        // Réussi, la quête est remplie et l'achat ne revient pas ; manqué, il attend dix minutes.
+                        self.gather_skip.push((id, now + QUEST_SKIP));
+                    }
                     Errand::Gather(id) => {
                         out.push(Action::GatherQuest(id));
                         self.stats.quest_gathers += 1;
@@ -933,6 +944,7 @@ impl Brain {
                     Errand::TakeQuest(_) => "quest taken",
                     Errand::TurnIn(_) => "quest returned",
                     Errand::Gather(_) => "gathered",
+                    Errand::Buy(_) => "quest item bought",
                 });
                 return;
             }
@@ -1242,9 +1254,22 @@ impl Brain {
                 }
             }
         }
+        let skip_gather = |id: u32| self.gather_skip.iter().any(|(q, until)| *q == id && p.now < *until);
+        // Objet de quête à acheter (le reste rempli), de quoi le payer et une place dans le sac, à distance de voyage.
+        if quest_ok && p.me.free_slots >= 1 {
+            if let Some((q, b)) = p
+                .quests
+                .iter()
+                .filter(|q| !q.done && !skip_gather(q.id))
+                .filter_map(|q| q.purchase.map(|b| (q, b)))
+                .filter(|(_, b)| p.me.money >= b.cost && b.at.dist2d(p.me.pos) <= cfg.max_travel_units)
+                .min_by(|a, b| a.1.at.dist2d(p.me.pos).total_cmp(&b.1.at.dist2d(p.me.pos)))
+            {
+                return Some((b.at, Errand::Buy(q.id)));
+            }
+        }
         // Objet du monde à ramasser pour une quête en cours (une place dans le sac), à distance de voyage.
         if quest_ok && p.me.free_slots >= 1 {
-            let skip_gather = |id: u32| self.gather_skip.iter().any(|(q, until)| *q == id && p.now < *until);
             if let Some((q, at)) = p
                 .quests
                 .iter()
@@ -1321,6 +1346,7 @@ impl Brain {
                 Errand::Repair => self.next_repair = Some(now + ERRAND_COOLDOWN),
                 Errand::TakeQuest(_) | Errand::TurnIn(_) => self.next_quest = Some(now + QUEST_COOLDOWN),
                 Errand::Gather(_) => self.next_quest = Some(now + GATHER_COOLDOWN),
+                Errand::Buy(_) => self.next_quest = Some(now + QUEST_COOLDOWN),
             }
         }
         self.errand = None;

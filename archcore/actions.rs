@@ -105,6 +105,7 @@ pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Actio
         Action::CompleteQuest(tid) => super::quests::act(world, st, sid, tid, super::quests::Step::Complete).await?,
         Action::AbandonQuest(tid) => super::quests::act(world, st, sid, tid, super::quests::Step::Abandon).await?,
         Action::GatherQuest(tid) => super::quests::gather(world, st, sid, tid).await?,
+        Action::BuyForQuest(tid) => super::quests::buy(world, st, sid, tid).await?,
         Action::Shop { hp_potions, mp_potions, ammo } => super::merchant::shop(world, st, sid, hp_potions, mp_potions, ammo).await?,
         Action::Note(text) => {
             if let Some(p) = st.players.get(&sid) {
@@ -144,7 +145,13 @@ pub async fn equip_upgrades(world: &World, st: &mut WorldState, sid: u32) -> any
             continue;
         }
         let at = equipment::target_part(&p.inventory, e);
-        let worn_level = p.inventory.equipment.get(&at).and_then(|w| ctx.catalog.get(w.tid)).and_then(|d| d.equip.as_ref()).map(|w| w.level);
+        // Comparé à tout ce qu'il ôterait : l'occupant de la partie, et l'autre main pour une arme à deux mains (sans
+        // quoi un arc et une arbalète du même niveau se remplacent sans fin, chacun laissant l'autre main vide).
+        let worn_level = equipment::displaced(&p.inventory, &ctx.catalog, e, at)
+            .iter()
+            .filter_map(|part| p.inventory.equipment.get(part))
+            .filter_map(|w| ctx.catalog.get(w.tid).and_then(|d| d.equip.as_ref()).map(|w| w.level))
+            .max();
         if worn_level.is_none_or(|w| e.level > w) {
             candidates.push((it.iid, at, e.level));
         }

@@ -150,6 +150,10 @@ pub fn junk(ctx: &WorldCtx, st: &WorldState, sid: u32) -> Vec<u32> {
             if d.cash != 0 || d.event_item || ctx.catalog.quest_items.contains_key(&it.tid) {
                 return false;
             }
+            // Objet qu'une quête en cours demande (acheté pour elle, par exemple) : gardé.
+            if p.quests.active.iter().filter_map(|a| ctx.quests.get(a.tid)).any(|t| t.item.is_some_and(|(item, _)| item == it.tid)) {
+                return false;
+            }
             if item_lock::is_locked(st, sid, it.iid) || trade::is_offered(st, sid, it.iid) {
                 return false;
             }
@@ -162,13 +166,80 @@ pub fn junk(ctx: &WorldCtx, st: &WorldState, sid: u32) -> Vec<u32> {
                     // Portable et meilleur que ce qu'il porte : gardé pour `EquipUpgrades`.
                     let wearable = equipment::check(e, w.0, w.1, w.2, w.3).is_ok();
                     let at = equipment::target_part(&p.inventory, e);
-                    let worn = p.inventory.equipment.get(&at).and_then(|x| ctx.catalog.get(x.tid)).and_then(|x| x.equip.as_ref()).map(|x| x.level);
+                    let worn = equipment::displaced(&p.inventory, &ctx.catalog, e, at)
+                        .iter()
+                        .filter_map(|part| p.inventory.equipment.get(part))
+                        .filter_map(|x| ctx.catalog.get(x.tid).and_then(|x| x.equip.as_ref()).map(|x| x.level))
+                        .max();
                     !(wearable && worn.is_none_or(|lv| e.level > lv))
                 }
             }
         })
         .map(|it| it.iid)
         .collect()
+}
+
+/// Le marchand vend l'objet `tid` en or seul (ni charisme ni pièces de sanctuaire) : son prix unitaire.
+pub fn gold_price(ctx: &WorldCtx, tid: u32) -> Option<i64> {
+    ctx.catalog.get(tid).filter(|d| d.npc_price > 0 && d.charisma_price == 0 && d.coin_price == 0).map(|d| d.npc_price)
+}
+
+/// PNJ marchands (fonction 9) qui vendent en or seul un des objets `wanted` : (objet, où aborder le PNJ).
+pub fn vendors(ctx: &WorldCtx, wanted: &std::collections::HashSet<u32>) -> Vec<(u32, Pos)> {
+    let mut out = Vec::new();
+    for npc in &ctx.npcs.npcs {
+        let Some(event) = npc.events.iter().find(|e| e.function == event_function::NPC_TRADE) else { continue };
+        let sold: Vec<u32> = npc_trade::shop_entries(&ctx.catalog, event).iter().map(|e| e.tid).filter(|t| wanted.contains(t) && gold_price(ctx, *t).is_some()).collect();
+        if sold.is_empty() {
+            continue;
+        }
+        let Some(pos) = approach(ctx, npc) else { continue };
+        out.extend(sold.into_iter().map(|t| (t, pos)));
+    }
+    out
+}
+
+/// Achat de `count` exemplaires de l'objet `tid` chez le marchand le plus proche à portée qui le vend, par les
+/// paquets du client (ouverture, achat par piles, fermeture). Rend le nombre d'exemplaires reçus.
+pub async fn buy_item(world: &World, st: &mut WorldState, sid: u32, tid: u32, count: i64) -> anyhow::Result<i64> {
+    let ctx = &world.ctx;
+    let Some(p) = st.players.get(&sid).filter(|p| p.in_game && !p.dead) else { return Ok(0) };
+    let at = p.ch.pos();
+    let near = ctx
+        .npcs
+        .npcs
+        .iter()
+        .filter_map(|n| n.events.iter().find(|e| e.function == event_function::NPC_TRADE).map(|e| (n, e)))
+        .filter(|(_, e)| npc_trade::shop_entries(&ctx.catalog, e).iter().any(|x| x.tid == tid))
+        .map(|(n, e)| (crate::world::combat::dist2d(n.pos, at), n, e))
+        .filter(|(d, _, _)| *d <= SHOP_RANGE)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((_, npc, event)) = near else { return Ok(0) };
+    let base = Fields::new(&mini::EVENT_BASE).with(0, 3).with(1, npc.cid).with(2, event.event_id).with(3, event_function::NPC_TRADE);
+    let s = &schema::EVENT_NPC_TRADE;
+    npc_trade::on_packet(ctx, st, sid, &trade_packet(Fields::new(s).with(0, build_mini(&mini::EVENT_BASE, &base)).with(1, trade_op::ITEM))?).await?;
+    let Some(iid) = st.players.get(&sid).and_then(|p| p.shop.as_ref()).and_then(|s| s.items.iter().find(|it| it.tid == tid).map(|it| it.iid)) else {
+        npc_trade::close(st, sid);
+        return Ok(0);
+    };
+    let stack = ctx.catalog.get(tid).map(|d| d.stack.max(1)).unwrap_or(1);
+    let before = held(st, sid, tid);
+    let mut left = count;
+    while left > 0 {
+        let n = left.min(stack);
+        let was = held(st, sid, tid);
+        let detail = build_mini(&mini::NPC_TRADE_DETAIL, &Fields::new(&mini::NPC_TRADE_DETAIL).with(2, n));
+        npc_trade::on_packet(ctx, st, sid, &trade_packet(Fields::new(s).with(1, trade_op::BUY).with(3, iid).with(4, detail))?).await?;
+        let got = held(st, sid, tid) - was;
+        if got <= 0 {
+            break;
+        }
+        left -= got;
+    }
+    npc_trade::close(st, sid);
+    let got = held(st, sid, tid) - before;
+    info!("[archbot] {} achète {got} × {} chez {} pour une quête", st.players[&sid].ch.name, ctx.catalog.get(tid).map(|d| d.name.as_str()).unwrap_or("?"), npc.name);
+    Ok(got)
 }
 
 /// Exemplaires de l'objet `tid` dans le sac.
