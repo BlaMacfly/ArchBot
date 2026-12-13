@@ -40,6 +40,9 @@ pub struct Metrics {
     /// Soins lancés sur un allié, renforcements lancés.
     pub ally_heals: u64,
     pub buffs: u64,
+    /// Groupes de bots formés et dissous.
+    pub bot_parties_formed: u64,
+    pub bot_parties_ended: u64,
     pub exp_gained: u64,
 }
 
@@ -101,8 +104,8 @@ impl Metrics {
         actions.sort();
         lines.push(format!("Actions : {}", if actions.is_empty() { "aucune".to_string() } else { actions.join(", ") }));
         lines.push(format!(
-            "Entrées {}, sorties {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, trajets en portail {}, passages chez le marchand {}, réparations {}, quêtes prises {}, rendues {} et abandonnées {}, soins d'allié {}, renforcements {}, pensées {}, erreurs {}",
-            self.spawned, self.despawned, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.portal_trips, self.shop_visits, self.repairs, self.quests_taken, self.quests_done, self.quests_abandoned, self.ally_heals, self.buffs, self.thoughts, self.errors
+            "Entrées {}, sorties {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, trajets en portail {}, passages chez le marchand {}, réparations {}, quêtes prises {}, rendues {} et abandonnées {}, soins d'allié {}, renforcements {}, groupes de bots formés {} et dissous {}, pensées {}, erreurs {}",
+            self.spawned, self.despawned, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.portal_trips, self.shop_visits, self.repairs, self.quests_taken, self.quests_done, self.quests_abandoned, self.ally_heals, self.buffs, self.bot_parties_formed, self.bot_parties_ended, self.thoughts, self.errors
         ));
         lines.join("\n")
     }

@@ -65,6 +65,13 @@ pub struct BotConfig {
     pub max_quests: u32,
     /// `ArchBot.Repairs` : un bot autonome dont l'équipement porté est usé va le faire réparer.
     pub repairs: bool,
+    /// `ArchBot.BotParties` : des bots autonomes proches et de niveaux voisins forment des groupes ; le chef chasse,
+    /// les autres le suivent et l'aident comme des compagnons.
+    pub bot_parties: bool,
+    /// `ArchBot.BotPartySize` : membres d'un groupe de bots au plus (2 à 5).
+    pub bot_party_size: u32,
+    /// `ArchBot.BotPartyMinutes` : durée d'un groupe de bots, en minutes.
+    pub bot_party_minutes: u32,
     /// `ArchBot.BuyGear` : un bot autonome achète chez les marchands les pièces d'équipement meilleures que les
     /// siennes, quand sa bourse le permet.
     pub buy_gear: bool,
@@ -137,6 +144,9 @@ impl Default for BotConfig {
             max_quests: 3,
             repairs: true,
             buy_gear: true,
+            bot_parties: true,
+            bot_party_size: 3,
+            bot_party_minutes: 30,
             repair_below_pct: 20.0,
             heal_allies: true,
             buffs: true,
@@ -193,6 +203,9 @@ pub const KEYS: &[&str] = &[
     "ArchBot.MaxQuests",
     "ArchBot.Repairs",
     "ArchBot.BuyGear",
+    "ArchBot.BotParties",
+    "ArchBot.BotPartySize",
+    "ArchBot.BotPartyMinutes",
     "ArchBot.RepairBelowPercent",
     "ArchBot.HealAllies",
     "ArchBot.Buffs",
@@ -337,6 +350,9 @@ impl BotConfig {
             max_quests: r.bounded("ArchBot.MaxQuests", d.max_quests, 0, 10),
             repairs: r.flag("ArchBot.Repairs", d.repairs),
             buy_gear: r.flag("ArchBot.BuyGear", d.buy_gear),
+            bot_parties: r.flag("ArchBot.BotParties", d.bot_parties),
+            bot_party_size: r.bounded("ArchBot.BotPartySize", d.bot_party_size, 2, 5),
+            bot_party_minutes: r.bounded("ArchBot.BotPartyMinutes", d.bot_party_minutes, 5, 240),
             repair_below_pct: r.bounded("ArchBot.RepairBelowPercent", d.repair_below_pct, 1.0, 90.0),
             heal_allies: r.flag("ArchBot.HealAllies", d.heal_allies),
             buffs: r.flag("ArchBot.Buffs", d.buffs),

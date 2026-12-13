@@ -203,6 +203,27 @@ ArchBot.Quests = 1
 
 ArchBot.MaxQuests = 3
 
+#    ArchBot.BotParties
+#        1 : des bots autonomes proches et de niveaux voisins forment des
+#        groupes (rôles variés, un tank pour chef s'il y en a un) ; le chef
+#        chasse, les autres le suivent, frappent sa cible et le soignent.
+#        Défaut : 1
+
+ArchBot.BotParties = 1
+
+#    ArchBot.BotPartySize
+#        Membres d'un groupe de bots au plus (2 à 5).
+#        Défaut : 3
+
+ArchBot.BotPartySize = 3
+
+#    ArchBot.BotPartyMinutes
+#        Durée d'un groupe de bots, en minutes (5 à 240) ; un bot sorti d'un
+#        groupe reste seul aussi longtemps avant d'être regroupé.
+#        Défaut : 30
+
+ArchBot.BotPartyMinutes = 30
+
 #    ArchBot.BuyGear
 #        1 : un bot autonome va chez le marchand d'armes ou d'armures le plus
 #        proche qui vend une pièce d'un niveau d'objet supérieur à la sienne et

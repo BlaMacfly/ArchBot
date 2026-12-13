@@ -170,6 +170,19 @@ payable avec la moitié de sa bourse (`Perception::gear`). `Action::BuyGear` rej
 plus deux pièces, le plus grand progrès d'abord, une par partie, sans deux pièces qui se gênent ni une partie pour
 laquelle le sac a déjà mieux ; `EquipUpgrades` les porte aussitôt, et l'ancienne pièce devient du butin à vendre.
 
+**Groupes de bots** (`ArchBot.BotParties`, `archcore/bot_parties.rs`, `archbot::party::form_parties`). Toutes les
+30 s, l'hôte revoit les groupes puis en forme de nouveaux parmi les bots autonomes libres (hors combat, sans course
+ni portail en cours, sans groupe d'ArchCore, sans fin de session dans les dix minutes, pas au repos) : le moteur les
+regroupe à 5 000 unités et 3 niveaux au plus du premier choisi (le plus haut niveau), `BotPartySize` membres au plus,
+un rôle absent d'abord (`party::role_of` : tank, dégâts, soutien), puis le plus proche ; le chef est le tank s'il y en
+a un. Le chef invite, chaque membre accepte, par `party::on_management` (régions sans groupes, écart de niveaux,
+refus et taille restent ceux d'ArchCore) ; les membres deviennent compagnons défensifs du chef (`Brain::hire`). Le chef
+reste autonome, sans itinéraire en portail. Un membre part (redevient autonome là où il est, sort du groupe) quand il
+n'a plus de potions ou de place dans son sac ou perd le chef de vue ; le groupe se dissout au bout de
+`BotPartyMinutes`, si le chef s'en va ou s'il n'a plus de membres. Un bot sorti d'un groupe n'est pas regroupé avant
+autant de temps. Les membres comptent dans la population visée (`Manager::hired` : seul le compagnon d'un joueur en
+sort).
+
 ## Classes (`archbot::combat::classes`)
 
 D'après le champ `Class` du modèle : combattants (1, 3) au contact, archers (2) et lanceurs (4) à 90 % de

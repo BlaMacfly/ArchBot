@@ -1,5 +1,25 @@
 # Journal des versions
 
+## Non publié — 2026-12-13 (groupes de bots)
+
+- **Groupes de bots** : toutes les 30 s, des bots autonomes libres, proches (5 000 unités) et de niveaux voisins (3
+  niveaux d'écart au plus) forment un groupe d'ArchCore de `BotPartySize` membres, des rôles variés d'abord (tank,
+  dégâts, soutien), un tank pour chef s'il y en a un. Le chef reste autonome (sans portail) ; les autres le suivent en
+  compagnons défensifs, frappent sa cible et soignent le groupe. Un membre part s'il n'a plus de potions ou de place,
+  ou s'il perd le chef de vue ; le groupe dure `BotPartyMinutes`, puis chacun reste seul aussi longtemps. Nouvelles
+  clés `ArchBot.BotParties` (1), `ArchBot.BotPartySize` (3), `ArchBot.BotPartyMinutes` (30) ; groupes formés et
+  dissous comptés dans `/bot stats`.
+- Les membres d'un groupe de bots comptent dans la population visée (seul le compagnon d'un joueur en sort).
+- Vérifié : ArchBot 79 tests (1 test de formation de plus), ArchCore patché 422 tests, `sim bots` 16/16 ; 20 bots,
+  deux fois 10 min : 6 groupes formés, chefs et membres au combat ensemble, groupes dissous à l'heure, population
+  stable, 0 erreur. Patch d'ArchCore inchangé.
+
+EN — Bot parties: every 30 seconds, free autonomous bots that are close (5,000 units) and of close levels (3 levels
+apart at most) form an ArchCore party of `BotPartySize` members, varied roles first, a tank leading when there is
+one. The leader stays autonomous (no portals); the others follow it as defensive companions, hit its target and heal
+the party. New keys `ArchBot.BotParties`, `ArchBot.BotPartySize`, `ArchBot.BotPartyMinutes`. 79 engine tests, 422
+patched ArchCore tests, `sim bots` 16/16; live run: 6 parties formed, members fighting with their leader, no error.
+
 ## Non publié — 2026-12-13 (achat d'équipement)
 
 - **Achat d'équipement** : un bot autonome va chez le marchand d'armes ou d'armures le plus proche qui vend en or une

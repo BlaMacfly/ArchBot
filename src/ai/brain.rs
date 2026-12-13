@@ -342,6 +342,11 @@ impl Brain {
         self.nav.goal()
     }
 
+    /// Course, trajet en portail ou voyage en cours (un bot occupé n'est pas groupé).
+    pub fn busy(&self) -> bool {
+        self.errand.is_some() || self.portal.is_some() || self.portal_sent.is_some()
+    }
+
     pub fn is_companion(&self) -> bool {
         matches!(self.mode, Mode::Companion(_))
     }

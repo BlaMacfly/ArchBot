@@ -61,6 +61,63 @@ pub fn follow_point(master: Pos, me: Pos, distance: f64, index: usize, count: us
     Pos::new(x as f32, master.y, z as f32)
 }
 
+/// Bot autonome libre qu'on peut grouper : niveau, position, classe.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartyCandidate {
+    pub level: i32,
+    pub pos: Pos,
+    pub class: ClassKind,
+}
+
+/// Groupes de bots à former parmi `cands` : membres à `radius` unités au plus du premier choisi et à `level_gap`
+/// niveaux au plus de lui, `size` membres au plus (2 au moins), des rôles variés d'abord (tank, dégâts, soutien), puis
+/// les plus proches. Chaque groupe rend ses indices, chef en tête : un tank s'il y en a un, sinon le plus haut niveau.
+pub fn form_parties(cands: &[PartyCandidate], size: usize, radius: f64, level_gap: i32) -> Vec<Vec<usize>> {
+    let size = size.clamp(2, 5);
+    let mut order: Vec<usize> = (0..cands.len()).collect();
+    order.sort_by(|a, b| cands[*b].level.cmp(&cands[*a].level).then(a.cmp(b)));
+    let mut used = vec![false; cands.len()];
+    let mut out = Vec::new();
+    for &seed in &order {
+        if used[seed] {
+            continue;
+        }
+        let s = cands[seed];
+        let mut others: Vec<usize> = order
+            .iter()
+            .copied()
+            .filter(|&j| j != seed && !used[j] && (cands[j].level - s.level).abs() <= level_gap && cands[j].pos.dist2d(s.pos) <= radius)
+            .collect();
+        let mut group = vec![seed];
+        while group.len() < size && !others.is_empty() {
+            let roles: Vec<Role> = group.iter().map(|&g| role_of(cands[g].class)).collect();
+            // Un rôle absent du groupe d'abord, puis le plus proche.
+            let (k, _) = others
+                .iter()
+                .enumerate()
+                .min_by(|(_, &a), (_, &b)| {
+                    let na = roles.contains(&role_of(cands[a].class));
+                    let nb = roles.contains(&role_of(cands[b].class));
+                    na.cmp(&nb).then(cands[a].pos.dist2d(s.pos).total_cmp(&cands[b].pos.dist2d(s.pos)))
+                })
+                .unwrap();
+            group.push(others.remove(k));
+        }
+        if group.len() < 2 {
+            continue;
+        }
+        // Chef : le tank du plus haut niveau, sinon le plus haut niveau (ordre déjà par niveau).
+        if let Some(t) = group.iter().position(|&g| role_of(cands[g].class) == Role::Tank) {
+            group.swap(0, t);
+        }
+        for &g in &group {
+            used[g] = true;
+        }
+        out.push(group);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,5 +143,30 @@ mod tests {
         assert!(pts[0].dist2d(pts[1]) > 100.0 && pts[1].dist2d(pts[2]) > 100.0);
         // Bot sur le maître : direction par défaut.
         assert!(follow_point(master, master, 300.0, 0, 1).dist2d(master) > 299.0);
+    }
+
+    #[test]
+    fn groupes_de_bots() {
+        let c = |level, x: f32, class| PartyCandidate { level, pos: Pos::new(x, 0.0, 0.0), class };
+        let cands = [
+            c(10, 0.0, ClassKind::Caster),
+            c(11, 500.0, ClassKind::Caster),
+            c(9, 800.0, ClassKind::Melee),
+            c(10, 900.0, ClassKind::Ranged),
+            c(30, 100.0, ClassKind::Melee),   // trop haut
+            c(10, 50_000.0, ClassKind::Melee), // trop loin
+        ];
+        let g = form_parties(&cands, 3, 5000.0, 3);
+        assert_eq!(g.len(), 1, "{g:?}");
+        // Le tank mène ; les rôles sont variés : un lanceur et l'archer plutôt que le second lanceur.
+        assert_eq!(g[0][0], 2);
+        let mut members = g[0].clone();
+        members.sort();
+        assert_eq!(members, vec![1, 2, 3]);
+        // Seul : pas de groupe.
+        assert!(form_parties(&cands[4..], 3, 5000.0, 3).is_empty());
+        // Deux groupes de deux.
+        let g = form_parties(&cands[..4], 2, 5000.0, 3);
+        assert_eq!(g.len(), 2);
     }
 }

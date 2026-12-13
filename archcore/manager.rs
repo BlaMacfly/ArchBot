@@ -73,6 +73,8 @@ pub struct Manager {
     surplus_since: Option<Instant>,
     rng: StdRng,
     pub metrics: Metrics,
+    /// Groupes de bots formés par l'hôte.
+    pub bot_parties: super::bot_parties::BotParties,
     tick: u64,
     /// Terrains de chasse du monde, calculés au premier tour (les monstres sont alors chargés).
     grounds: Option<grounds::Grounds>,
@@ -106,6 +108,7 @@ impl Manager {
             merchants: None,
             repairers: None,
             gear_shops: None,
+            bot_parties: Default::default(),
             portals: None,
             quests: None,
         }
@@ -126,8 +129,14 @@ impl Manager {
         v
     }
 
+    /// Le bot `sid` est le compagnon d'un joueur (et non d'un chef de groupe de bots).
+    pub fn hired(&self, sid: u32) -> bool {
+        self.bots.get(&sid).is_some_and(|e| e.brain.is_companion()) && !self.bot_parties.follows(sid)
+    }
+
+    /// Bots autonomes, membres des groupes de bots compris (ils comptent dans la population visée).
     pub fn autonomous_count(&self) -> usize {
-        self.bots.values().filter(|e| !e.brain.is_companion()).count()
+        self.bots.keys().filter(|s| !self.hired(**s)).count()
     }
 
     /// Fait entrer un bot : un personnage de la réserve, sinon un personnage créé. Rend sa session.
@@ -171,6 +180,7 @@ impl Manager {
     /// Sort un bot du monde ; son personnage retourne dans la réserve (ou est marqué supprimé sans persistance).
     pub async fn despawn(&mut self, world: &World, st: &mut WorldState, sid: u32) {
         let Some(entry) = self.bots.remove(&sid) else { return };
+        super::bot_parties::forget(self, sid);
         let (kills, deaths) = (entry.brain.stats.kills, entry.brain.stats.deaths);
         lifecycle::leave(&world.ctx, st, sid).await;
         if let Err(e) = persistence::touch(&world.ctx.db, entry.cid, kills, deaths).await {
@@ -228,7 +238,7 @@ impl Manager {
             let candidates: Vec<archbot::population::Leaver> = self
                 .bots
                 .iter()
-                .filter(|(_, e)| !e.brain.is_companion())
+                .filter(|(sid, _)| !self.hired(**sid))
                 .filter_map(|(sid, _)| st.players.get(sid).map(|p| archbot::population::Leaver { id: *sid, in_combat: now < p.timers.combat_until, dead: p.dead }))
                 .collect();
             let since = *self.surplus_since.get_or_insert(now);
@@ -245,7 +255,7 @@ impl Manager {
         let rotate: Vec<u32> = self
             .bots
             .iter()
-            .filter(|(sid, e)| !e.brain.is_companion() && e.session_end.is_some_and(|t| now >= t) && st.players.get(sid).is_some_and(|p| now >= p.timers.combat_until && !p.dead))
+            .filter(|(sid, e)| !self.hired(**sid) && e.session_end.is_some_and(|t| now >= t) && st.players.get(sid).is_some_and(|p| now >= p.timers.combat_until && !p.dead))
             .map(|(s, _)| *s)
             .take(1)
             .collect();
@@ -263,6 +273,8 @@ impl Manager {
                 }
             }
         }
+        // Groupes de bots : fins, départs, nouveaux groupes (toutes les 30 s).
+        super::bot_parties::update(&world.ctx, st, self, now);
         // Pensée : une tranche des bots par tour.
         let mut sids: Vec<u32> = self.bots.keys().copied().collect();
         sids.sort_unstable();
@@ -333,7 +345,10 @@ impl Manager {
                     p.merchant = self.bots.get(&sid).and_then(|e| e.merchant);
                     p.repairer = self.bots.get(&sid).and_then(|e| e.repairer);
                     p.gear = self.bots.get(&sid).and_then(|e| e.gear);
-                    p.portal_routes = self.bots.get(&sid).map(|e| e.portal_routes.clone()).unwrap_or_default();
+                    // Le chef d'un groupe de bots ne prend pas de portail : ses compagnons ne pourraient pas le suivre.
+                    if !self.bot_parties.leads(sid) {
+                        p.portal_routes = self.bots.get(&sid).map(|e| e.portal_routes.clone()).unwrap_or_default();
+                    }
                     p.quest_offer = self.bots.get(&sid).and_then(|e| e.quest_offer);
                     if let (Some(b), Some(pl)) = (&self.quests, st.players.get(&sid)) {
                         p.quests = b.views(&world.ctx, pl);

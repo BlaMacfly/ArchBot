@@ -215,6 +215,11 @@ achats de quête, 0 erreur.
 d'équipement recensés ; 9 passages, 15 pièces achetées (Scimitar et Swordman Gauntlets chez Shorty, Bone Staff et High
 Wizard Wristband chez Paula, Long Bow chez Shakil…), chacune portée dans la seconde ; aucun changement de pièce en
 boucle ; 62 quêtes prises au passage ; 0 erreur ; `sim bots` 16 PASS sur 16.
+Groupes de bots (`ARCHCORE_TRACE=1`, 20 bots, `BotPartyMinutes = 8`, deux fois 10 min) : 6 groupes formés en une
+minute et demie (Ozir mène Peban et Cadamern, Braethrur mène Thaepeim…), chaque invitation acceptée par ArchCore ;
+les membres suivent leur chef et frappent sa cible (Braethrur 35 attaques et Thaepeim 32, Zeidrirn 18 et Cydeigia
+12) ; groupes dissous à l'heure, un membre parti avant ; 0 erreur. Le premier essai montrait la population monter à
+31 bots, les membres ne comptant plus comme autonomes : corrigé, la population reste à 20.
 
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de

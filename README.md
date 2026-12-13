@@ -93,6 +93,7 @@ tests/          engine scenarios in a simulated world (movement, obstacles, comb
 | Rendering in the real ArchLord client | ⚪ not verified yet (only what the server sends to a simulated client) |
 | Hunting grounds by level, trips to merchants (potions and arrows bought, useless loot sold), to weapon and armour merchants (better gear bought, 13 December 2026) and to repairers (worn gear) | ✅ engine tests + live test server, 11 December 2026 |
 | Portals to far hunting grounds (one trip, fee paid) | ✅ engine tests + live test server, 12 December 2026 |
+| Bot parties: nearby autonomous bots of close levels group up (varied roles, a tank leads), the others follow and assist the leader, 13 December 2026 | ✅ engine tests + live test server |
 | Heals and buffs for the bot and its allies (party members, companion's master) | ✅ engine tests; own buffs seen on the live test server; ally heals verified in simulation only |
 | PvP, mounts, guilds | ❌ not implemented (see docs/LIMITATIONS.md) |
 
@@ -245,6 +246,7 @@ tests/          scénarios du moteur dans un monde simulé (déplacement, obstac
 | Rendu dans le vrai client ArchLord | ⚪ pas encore vérifié (seulement ce que le serveur envoie à un client simulé) |
 | Terrains de chasse par niveau, courses chez le marchand (potions et flèches achetées, butin sans usage vendu), chez les marchands d'armes et d'armures (meilleur équipement acheté, 13 décembre 2026) et chez le réparateur (équipement usé) | ✅ tests du moteur + serveur de test, 11 décembre 2026 |
 | Portails vers les terrains de chasse lointains (un trajet, prix payé) | ✅ tests du moteur + serveur de test, 12 décembre 2026 |
+| Groupes de bots : des bots autonomes proches et de niveaux voisins se groupent (rôles variés, un tank mène), les autres suivent et aident le chef, 13 décembre 2026 | ✅ tests du moteur + serveur de test |
 | Soins et renforcements du bot et de ses alliés (membres du groupe, maître d'un compagnon) | ✅ tests du moteur ; renforcements propres vus sur le serveur de test ; soin d'un allié vérifié en simulation seulement |
 | PvP, montures, guildes | ❌ non implémentés (docs/LIMITATIONS.md) |
 
