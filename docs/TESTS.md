@@ -221,6 +221,11 @@ les membres suivent leur chef et frappent sa cible (Braethrur 35 attaques et Tha
 12) ; groupes dissous à l'heure, un membre parti avant ; 0 erreur. Le premier essai montrait la population monter à
 31 bots, les membres ne comptant plus comme autonomes : corrigé, la population reste à 20.
 
+Rôles en combat (`ARCHCORE_TRACE=1`, 20 bots, `BotPartyMinutes = 8`, 9 puis 10 min) : 7 groupes, dont 5 menés par un
+tank (« Zeidrirn (niveau 7, tank) mène Cydeigia (dégâts) ») ; derrière un tank, 42 des 45 attaques des membres
+« dégâts » visent une cible que le chef frappe déjà (les 3 autres : ripostes) ; 0 erreur ; `sim bots` 16 PASS sur 16.
+Krishaegu (DragonScion, niveau 2) n'a pas combattu : son village de départ n'a ni terrain de chasse ni portail.
+
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de
 travail.

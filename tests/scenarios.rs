@@ -800,3 +800,53 @@ fn achat_d_equipement_chez_le_marchand() {
     sim.run(&mut brain, &c, 300.0, 0.5);
     assert_eq!(sim.actions.get("gear_buy").copied().unwrap_or(0), 0);
 }
+
+/// Groupe de bots : un soigneur soigne son chef dès 80 % de vie (et pas un compagnon ordinaire) et ne frappe pas la cible
+/// du chef ; un membre « dégâts » derrière un tank attend que le chef ait engagé sa cible.
+#[test]
+fn roles_de_groupe_soigneur_et_degats() {
+    use archbot::party::Role;
+    let master = |hp| PlayerView { id: 42, name: "Chef".into(), pos: Pos::new(200.0, 0.0, 0.0), level: 10, hp, hp_max: 100, attacking: Some(0x5000_0900), ..Default::default() };
+    let make = |hp| {
+        let mut sim = Sim::new(lanceur());
+        sim.skills = soutien();
+        sim.master = Some(master(hp));
+        sim.mobs.push(Mob::new(0x5000_0900, Pos::new(600.0, 0.0, 0.0), 1, 400, 0));
+        sim
+    };
+    // Soigneur : chef à 70 %, soigné ; la cible du chef n'est pas frappée.
+    let mut sim = make(70);
+    let mut brain = Brain::new(80);
+    brain.hire(42, "Chef", 300.0, (0, 1), sim.now());
+    brain.set_party_role(Some(Role::Support), true);
+    sim.run(&mut brain, &cfg(), 15.0, 0.5);
+    assert!(sim.master_heals >= 1, "chef soigné à 70 % : {:?}", sim.trace);
+    assert_eq!(sim.actions.get("attack").copied().unwrap_or(0), 0, "{:?}", sim.actions);
+    assert!(brain.status_line().contains("rôle support en groupe"));
+    // Compagnon ordinaire : pas de soin à 70 %.
+    let mut sim = make(70);
+    let mut brain = Brain::new(81);
+    brain.hire(42, "Chef", 300.0, (0, 1), sim.now());
+    sim.run(&mut brain, &cfg(), 15.0, 0.5);
+    assert_eq!(sim.master_heals, 0);
+    // Dégâts derrière un tank : rien tant que le monstre ne s'en prend pas au chef, puis l'attaque.
+    let mut sim = Sim::new(warrior(5, Pos::new(0.0, 0.0, 0.0)));
+    sim.master = Some(master(100));
+    sim.mobs.push(Mob::new(0x5000_0900, Pos::new(600.0, 0.0, 0.0), 5, 400, 0));
+    let mut brain = Brain::new(82);
+    brain.hire(42, "Chef", 300.0, (0, 1), sim.now());
+    brain.set_party_role(Some(Role::Damage), true);
+    sim.run(&mut brain, &cfg(), 10.0, 0.5);
+    assert_eq!(sim.actions.get("attack").copied().unwrap_or(0), 0, "attend le tank : {:?}", sim.actions);
+    sim.mobs[0].aggro.push(42);
+    sim.run(&mut brain, &cfg(), 10.0, 0.5);
+    assert!(sim.actions.get("attack").copied().unwrap_or(0) >= 1, "frappe une fois le monstre engagé : {:?}", sim.actions);
+    // Hors groupe : le compagnon frappe la cible du chef tout de suite.
+    let mut sim = Sim::new(warrior(5, Pos::new(0.0, 0.0, 0.0)));
+    sim.master = Some(master(100));
+    sim.mobs.push(Mob::new(0x5000_0900, Pos::new(600.0, 0.0, 0.0), 5, 400, 0));
+    let mut brain = Brain::new(83);
+    brain.hire(42, "Chef", 300.0, (0, 1), sim.now());
+    sim.run(&mut brain, &cfg(), 10.0, 0.5);
+    assert!(sim.actions.get("attack").copied().unwrap_or(0) >= 1);
+}

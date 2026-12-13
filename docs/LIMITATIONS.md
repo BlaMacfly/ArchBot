@@ -37,9 +37,13 @@
 - **Groupes de bots** : des bots autonomes proches (5 000 unités) et de niveaux voisins (3 niveaux d'écart au plus)
   forment des groupes de `BotPartySize` membres, des rôles variés d'abord, un tank pour chef s'il y en a un. Le chef
   vit sa vie de bot autonome (sans portail) ; les autres le suivent en compagnons défensifs (sa cible, sa défense),
-  sans courses, quêtes ni portails pendant ce temps. Les rôles ne changent pas le combat lui-même (pas de
-  provocation, pas de soigneur dédié) ; un groupe dure `BotPartyMinutes` et un membre le quitte s'il n'a plus de
-  potions ou de place dans son sac, ou s'il perd le chef de vue (mort, téléportation).
+  sans courses, quêtes ni portails pendant ce temps. Rôles en combat : un chef tank attaque d'abord ce qui s'en prend
+  à un membre, les dégâts attendent qu'il ait engagé, un soigneur soigne dès 80 % ; pas de provocation (aucun
+  personnage ne possède Provoke dans les données), et un groupe sans tank combat comme avant. Un groupe dure
+  `BotPartyMinutes` et un membre le quitte s'il n'a plus de potions ou de place dans son sac, ou s'il perd le chef de
+  vue (mort, téléportation).
+- **Village de départ des DragonScion** : un bot qui y commence n'y trouve que cinq monstres de niveau 1 isolés, aucun
+  terrain de chasse à pied et aucun portail ; il explore sans combattre (vu avec Krishaegu le 2026-12-13).
 - **Compétences de zone, invocations, états spéciaux** : lancées comme des compétences offensives
   ordinaires, sans tactique propre.
 - **Terrains de chasse** : tirés des seuls points d'apparition (cases de 3000 unités, blocs de 3 × 3) ; le voyage se
@@ -67,7 +71,7 @@
 
 - Choix d'équipement selon les caractéristiques (et non le seul niveau d'objet) ; marchands et réparation pour les compagnons.
 - Enchaînement de plusieurs portails, parchemins de retour.
-- Rôles tank / dégâts / soutien actifs en combat (provocation, soigneur dédié), purges et résurrection des alliés.
+- Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.
 - Quêtes d'objets à trouver (fabriqués, vendus contre du charisme ou des pièces, laissés ailleurs), quêtes données par un objet du monde.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
 - Rotation jour/nuit de la population, horaires.

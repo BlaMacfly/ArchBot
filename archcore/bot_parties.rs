@@ -5,6 +5,10 @@
 //! n'a plus de potions ni de place dans son sac ou perd le chef de vue ; un bot qui sort d'un groupe reste seul aussi
 //! longtemps avant d'être groupé de nouveau.
 //!
+//! Rôles (`archbot::party::Role`) : le chef prend celui de sa classe (un tank protège les membres) ; le premier membre
+//! qui sait soigner un allié devient le soigneur du groupe (un peu en retrait, soigne dès 80 %, garde son mana) ; les
+//! autres font les dégâts (derrière un tank, sur la cible du chef une fois qu'il l'a engagée).
+//!
 //! Invitation et acceptation passent par la gestion de groupe d'ArchCore (`party::on_management`) : régions sans
 //! groupes, écart de niveaux, options de refus et taille du groupe restent les siennes.
 
@@ -12,7 +16,7 @@ use super::manager::Manager;
 use super::perception::{potions, to_pos};
 use crate::info;
 use crate::world::{party, WorldCtx, WorldState};
-use archbot::party::{form_parties, PartyCandidate};
+use archbot::party::{form_parties, role_of, PartyCandidate, Role};
 use archbot::world::ClassKind;
 use archcore_net::{build_packet, decode_packet, Fields};
 use std::collections::HashMap;
@@ -56,6 +60,19 @@ impl BotParties {
     }
 }
 
+/// Le personnage connaît un soin qui peut viser un allié (sur un ami, ou de groupe).
+fn heals_others(ctx: &WorldCtx, p: &crate::world::Player) -> bool {
+    p.skills.list.iter().any(|o| ctx.skills.get(o.tid).is_some_and(|t| (t.on_friend() || t.party()) && t.level(o.level).is_some_and(|lv| !lv.heal.is_empty())))
+}
+
+fn role_name(r: Role) -> &'static str {
+    match r {
+        Role::Tank => "tank",
+        Role::Damage => "dégâts",
+        Role::Support => "soigneur",
+    }
+}
+
 fn invite_packet(op: i64, target: u32) -> anyhow::Result<archcore_net::Packet> {
     let s = &archcore_net::schema::PARTY_MANAGEMENT;
     Ok(decode_packet(s, &build_packet(s, &Fields::new(s).with(0, op).with(2, target)))?)
@@ -67,6 +84,7 @@ fn release(m: &mut Manager, st: &mut WorldState, sid: u32, now: Instant, rest: D
         if e.brain.is_companion() {
             e.brain.dismiss(now);
         }
+        e.brain.set_party_role(None, false);
         if let Some(p) = st.players.get(&sid) {
             e.home = to_pos(p.ch.pos());
         }
@@ -195,14 +213,30 @@ pub fn update(ctx: &WorldCtx, st: &mut WorldState, m: &mut Manager, now: Instant
             continue;
         }
         let follow = m.cfg.follow_distance;
+        let leader_role = role_of(free[group[0]].1.class);
+        let leader_tank = leader_role == Role::Tank;
+        if let Some(e) = m.bots.get_mut(&leader) {
+            e.brain.set_party_role(Some(leader_role), leader_tank);
+        }
+        let mut healer = false;
+        let mut names = Vec::new();
         for (i, &f) in joined.iter().enumerate() {
+            let role = if !healer && st.players.get(&f).is_some_and(|p| heals_others(ctx, p)) {
+                healer = true;
+                Role::Support
+            } else {
+                Role::Damage
+            };
             if let Some(e) = m.bots.get_mut(&f) {
-                e.brain.hire(leader_cid, &leader_name, follow, (i, joined.len()), now);
+                // Le soigneur se tient un peu plus loin du chef.
+                let d = if role == Role::Support { follow * 1.6 } else { follow };
+                e.brain.hire(leader_cid, &leader_name, d, (i, joined.len()), now);
+                e.brain.set_party_role(Some(role), leader_tank);
+                names.push(format!("{} ({})", e.name, role_name(role)));
             }
         }
-        let names: Vec<String> = joined.iter().filter_map(|f| m.bots.get(f).map(|e| e.name.clone())).collect();
         let lv = st.players.get(&leader).map(|p| p.ch.level).unwrap_or(0);
-        info!("[archbot] groupe de bots : {leader_name} (niveau {lv}) mène {}", names.join(", "));
+        info!("[archbot] groupe de bots : {leader_name} (niveau {lv}, {}) mène {}", role_name(leader_role), names.join(", "));
         m.bot_parties.list.push(BotParty { leader, leader_name, followers: joined, until: now + rest });
         m.metrics.bot_parties_formed += 1;
     }

@@ -183,6 +183,13 @@ n'a plus de potions ou de place dans son sac ou perd le chef de vue ; le groupe 
 autant de temps. Les membres comptent dans la population visée (`Manager::hired` : seul le compagnon d'un joueur en
 sort).
 
+Rôles (`Brain::set_party_role`) : le chef prend celui de sa classe ; le premier membre qui connaît un soin « sur un
+ami » ou de groupe devient soigneur (suivi à 1,6 fois la distance, seuil de soin d'un allié à 80 %
+(`support::HEALER_ALLY_HEAL_BELOW`), pas de cible choisie, compétences offensives seulement au-delà de 50 % de PM) ;
+les autres font les dégâts. Un chef tank prend d'abord le monstre qui s'en prend à un membre
+(`targeting::pick_protect`) ; derrière lui, un membre « dégâts » ne frappe la cible du chef qu'une fois engagée
+(`targeting::pick_after_tank`).
+
 ## Classes (`archbot::combat::classes`)
 
 D'après le champ `Class` du modèle : combattants (1, 3) au contact, archers (2) et lanceurs (4) à 90 % de

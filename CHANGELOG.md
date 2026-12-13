@@ -1,5 +1,14 @@
 # Journal des versions
 
+## Non publié — 2026-12-13 (rôles en combat)
+
+- **Rôles actifs dans les groupes de bots** : un chef tank s'en prend d'abord au monstre qui attaque un membre du groupe,
+  même hors de sa fenêtre de niveau ; derrière un tank, les membres « dégâts » attendent que le chef ait engagé sa
+  cible avant de la frapper ; le premier membre qui sait soigner un allié devient le soigneur du groupe (un peu en
+  retrait, soigne dès 80 % de PV au lieu de 60, ne choisit pas de cible lui-même, garde la moitié de son mana pour les
+  soins). Le rôle s'affiche dans le statut du bot et dans le journal (« Ozir (niveau 7, tank) mène Peban (dégâts) »).
+- Pas de provocation : aucun personnage ne possède Provoke dans les données ; le tank protège en attaquant.
+
 ## Non publié — 2026-12-13 (groupes de bots)
 
 - **Groupes de bots** : toutes les 30 s, des bots autonomes libres, proches (5 000 unités) et de niveaux voisins (3

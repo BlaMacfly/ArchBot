@@ -30,6 +30,8 @@ pub struct Plan {
 
 /// Un allié est soigné sous cette part de PV.
 pub const ALLY_HEAL_BELOW: f64 = 0.6;
+/// Seuil d'un soigneur de groupe (rôle de soutien) : il soigne plus tôt.
+pub const HEALER_ALLY_HEAL_BELOW: f64 = 0.8;
 /// Part de PM gardée hors des renforcements (pour combattre et soigner).
 pub const BUFF_MP_RESERVE: f64 = 0.3;
 /// Un allié plus loin que cela n'est pas rejoint pour un renforcement.
@@ -47,10 +49,11 @@ fn payable(me: &SelfView, s: &SkillView, reserve: f64) -> bool {
     s.ready && s.cost_mp <= me.mp - (me.mp_max as f64 * reserve) as i32
 }
 
-/// Soin le plus urgent : le bot sous le seuil de sa classe, ou l'allié le plus blessé sous [`ALLY_HEAL_BELOW`]. Pour
+/// Soin le plus urgent : le bot sous le seuil de sa classe, ou l'allié le plus blessé sous `ally_below` ([`ALLY_HEAL_BELOW`],
+/// [`HEALER_ALLY_HEAL_BELOW`] pour un soigneur de groupe). Pour
 /// un allié, une compétence de soin « sur un ami », ou de groupe s'il est dans la zone. `skip` : essais récents à ne pas
 /// répéter (compétence, cible).
-pub fn pick_heal(me: &SelfView, allies: &[Ally], skills: &[SkillView], skip: &dyn Fn(u32, EntityId) -> bool) -> Option<Plan> {
+pub fn pick_heal(me: &SelfView, allies: &[Ally], skills: &[SkillView], ally_below: f64, skip: &dyn Fn(u32, EntityId) -> bool) -> Option<Plan> {
     let heals: Vec<&SkillView> = skills.iter().filter(|s| s.heals && !s.offensive && payable(me, s, 0.0)).collect();
     if heals.is_empty() {
         return None;
@@ -59,7 +62,7 @@ pub fn pick_heal(me: &SelfView, allies: &[Ally], skills: &[SkillView], skip: &dy
     if me.hp_ratio() < profile(me.class).heal_below {
         hurt.push((me.hp_ratio(), None));
     }
-    hurt.extend(allies.iter().filter(|a| a.hp_ratio < ALLY_HEAL_BELOW).map(|a| (a.hp_ratio, Some(a))));
+    hurt.extend(allies.iter().filter(|a| a.hp_ratio < ally_below).map(|a| (a.hp_ratio, Some(a))));
     hurt.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (_, who) in hurt {
         let best = match who {
@@ -135,18 +138,20 @@ mod tests {
         let effects = [];
         let a = Ally { id: 2, pos: Pos::new(1000.0, 0.0, 0.0), hp_ratio: 0.3, effects: &effects };
         // Allié blessé : le soin sur un ami, à 800 unités (le moteur s'approchera).
-        let p = pick_heal(&me(), std::slice::from_ref(&a), &skills, NO).unwrap();
+        let p = pick_heal(&me(), std::slice::from_ref(&a), &skills, ALLY_HEAL_BELOW, NO).unwrap();
         assert_eq!((p.skill, p.target, p.range), (10, 2, 800.0));
         // Le bot plus blessé que l'allié : il se soigne d'abord, avec sa meilleure compétence.
         let hurt = SelfView { hp: 20, hp_max: 100, ..me() };
-        assert_eq!(pick_heal(&hurt, std::slice::from_ref(&a), &skills, NO).map(|p| (p.skill, p.target)), Some((11, 1)));
+        assert_eq!(pick_heal(&hurt, std::slice::from_ref(&a), &skills, ALLY_HEAL_BELOW, NO).map(|p| (p.skill, p.target)), Some((11, 1)));
         // Allié à 70 % : pas de soin.
         let ok = Ally { hp_ratio: 0.7, ..a.clone() };
-        assert_eq!(pick_heal(&me(), &[ok], &skills, NO), None);
+        assert_eq!(pick_heal(&me(), std::slice::from_ref(&ok), &skills, ALLY_HEAL_BELOW, NO), None);
+        // Soigneur de groupe : il soigne dès 80 %.
+        assert_eq!(pick_heal(&me(), std::slice::from_ref(&ok), &skills, HEALER_ALLY_HEAL_BELOW, NO).map(|p| p.target), Some(2));
         // Seulement un soin sur soi : l'allié n'est pas soigné.
-        assert_eq!(pick_heal(&me(), std::slice::from_ref(&a), &[heal_self()], NO), None);
+        assert_eq!(pick_heal(&me(), std::slice::from_ref(&a), &[heal_self()], ALLY_HEAL_BELOW, NO), None);
         // Essai récent sur cet allié : écarté.
-        assert_eq!(pick_heal(&me(), &[a], &skills, &|s, t| s == 10 && t == 2), None);
+        assert_eq!(pick_heal(&me(), &[a], &skills, ALLY_HEAL_BELOW, &|s, t| s == 10 && t == 2), None);
     }
 
     #[test]
@@ -154,9 +159,9 @@ mod tests {
         let party_heal = SkillView { id: 12, tid: 112, heals: true, party: true, area: 900.0, ready: true, ..Default::default() };
         let effects = [];
         let near = Ally { id: 2, pos: Pos::new(500.0, 0.0, 0.0), hp_ratio: 0.3, effects: &effects };
-        assert_eq!(pick_heal(&me(), std::slice::from_ref(&near), std::slice::from_ref(&party_heal), NO).map(|p| p.target), Some(1), "lancé sur soi");
+        assert_eq!(pick_heal(&me(), std::slice::from_ref(&near), std::slice::from_ref(&party_heal), ALLY_HEAL_BELOW, NO).map(|p| p.target), Some(1), "lancé sur soi");
         let far = Ally { pos: Pos::new(2000.0, 0.0, 0.0), ..near };
-        assert_eq!(pick_heal(&me(), &[far], &[party_heal], NO), None, "hors de la zone");
+        assert_eq!(pick_heal(&me(), &[far], &[party_heal], ALLY_HEAL_BELOW, NO), None, "hors de la zone");
     }
 
     #[test]

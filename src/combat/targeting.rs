@@ -74,6 +74,23 @@ pub fn pick_defensive(master: Option<&PlayerView>, monsters: &[MonsterView], bla
     monsters.iter().find(|m| m.id == t && m.alive && m.attackable && !blacklist.contains(&m.id)).map(|m| m.id)
 }
 
+/// Cible d'un membre « dégâts » d'un groupe mené par un tank : comme en défense, mais la cible du chef seulement
+/// quand elle s'en prend déjà à lui (le tank l'a engagée), pour ne pas lui voler l'attention du monstre.
+pub fn pick_after_tank(master: Option<&PlayerView>, monsters: &[MonsterView], blacklist: &[EntityId]) -> Option<EntityId> {
+    let t = pick_defensive(master, monsters, blacklist)?;
+    monsters.iter().find(|m| m.id == t).filter(|m| m.aggro_master || m.aggro_party || m.aggro_me).map(|m| m.id)
+}
+
+/// Cible d'un tank de groupe : le monstre qui s'en prend à un membre du groupe, le plus proche (quel que soit son
+/// niveau).
+pub fn pick_protect(me: &SelfView, monsters: &[MonsterView], blacklist: &[EntityId]) -> Option<EntityId> {
+    monsters
+        .iter()
+        .filter(|m| m.alive && m.attackable && m.aggro_party && !blacklist.contains(&m.id))
+        .min_by(|a, b| me.pos.dist2d(a.pos).total_cmp(&me.pos.dist2d(b.pos)))
+        .map(|m| m.id)
+}
+
 /// Cible d'un compagnon offensif : comme en défense, sinon un monstre éligible à moins de `leash` du maître.
 pub fn pick_aggressive(me: &SelfView, master: Option<&PlayerView>, monsters: &[MonsterView], cfg: &BotConfig, blacklist: &[EntityId], leash: f64) -> Option<EntityId> {
     if let Some(t) = pick_defensive(master, monsters, blacklist) {
@@ -94,6 +111,22 @@ mod tests {
 
     fn mob(id: u32, x: f32, level: i32) -> MonsterView {
         MonsterView { id, pos: Pos::new(x, 0.0, 0.0), level, ..Default::default() }
+    }
+
+    #[test]
+    fn roles_de_groupe() {
+        let me = SelfView { level: 10, ..Default::default() };
+        let master = PlayerView { id: 42, attacking: Some(1), ..Default::default() };
+        // La cible du chef ne s'en prend pas encore à lui : les dégâts attendent ; engagée, ils frappent.
+        let fresh = [mob(1, 500.0, 10)];
+        assert_eq!(pick_defensive(Some(&master), &fresh, &[]), Some(1));
+        assert_eq!(pick_after_tank(Some(&master), &fresh, &[]), None);
+        let engaged = [MonsterView { aggro_master: true, ..mob(1, 500.0, 10) }];
+        assert_eq!(pick_after_tank(Some(&master), &engaged, &[]), Some(1));
+        // Tank : le monstre qui s'en prend à un membre, même d'un niveau qu'il n'aurait pas choisi.
+        let mobs = [mob(1, 200.0, 10), MonsterView { aggro_party: true, ..mob(2, 2500.0, 2) }];
+        assert_eq!(pick_protect(&me, &mobs, &[]), Some(2));
+        assert_eq!(pick_protect(&me, &mobs[..1], &[]), None);
     }
 
     #[test]

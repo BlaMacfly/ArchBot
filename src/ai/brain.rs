@@ -158,6 +158,9 @@ pub struct Brain {
     pub state: BotState,
     pub mode: Mode,
     pub stats: BrainStats,
+    /// Rôle dans un groupe de bots (tank, dégâts, soutien), et le chef du groupe est-il un tank.
+    role: Option<party::Role>,
+    leader_tank: bool,
     pub entered_at: Option<Instant>,
     pub reason: &'static str,
     nav: Navigator,
@@ -260,6 +263,8 @@ impl Brain {
             state: BotState::Idle,
             mode: Mode::Autonomous,
             stats: BrainStats::default(),
+            role: None,
+            leader_tank: false,
             entered_at: None,
             reason: "new",
             nav: Navigator::new(),
@@ -378,6 +383,18 @@ impl Brain {
     /// Redevient autonome autour de `home` (le point d'ancrage est tenu par l'hôte dans la perception).
     pub fn dismiss(&mut self, now: Instant) {
         self.set_mode(Mode::Autonomous, now);
+        self.role = None;
+        self.leader_tank = false;
+    }
+
+    /// Rôle dans un groupe de bots (`None` : hors groupe) ; `leader_tank` : le chef du groupe est un tank.
+    pub fn set_party_role(&mut self, role: Option<party::Role>, leader_tank: bool) {
+        self.role = role;
+        self.leader_tank = leader_tank && role.is_some();
+    }
+
+    pub fn party_role(&self) -> Option<party::Role> {
+        self.role
     }
 
     /// Applique une commande du maître ; rend la réponse à lui envoyer (si les bots parlent).
@@ -433,6 +450,10 @@ impl Brain {
         let mode = match &self.mode {
             Mode::Autonomous => "autonome".to_string(),
             Mode::Companion(c) => format!("compagnon de {} ({}, {})", c.master_name, c.stance.name(), match c.order { Order::Follow => "suit".to_string(), Order::Stay(_) => "reste".to_string() }),
+        };
+        let mode = match self.role {
+            Some(r) => format!("{mode}, rôle {} en groupe", r.name()),
+            None => mode,
         };
         format!(
             "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand, {} chez le réparateur et {} pour de l'équipement{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s) et {} achat(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
@@ -797,12 +818,20 @@ impl Brain {
             match &self.mode {
                 Mode::Autonomous => {
                     let fit = me.hp_ratio() * 100.0 >= cfg.engage_hp_pct && self.state != BotState::Recovering && self.errand.is_none() && me.ammo != Some(0);
-                    if fit {
+                    // Tank d'un groupe : d'abord le monstre qui s'en prend à un membre.
+                    let protect = if self.role == Some(party::Role::Tank) && me.ammo != Some(0) { targeting::pick_protect(me, &p.monsters, &bl) } else { None };
+                    if protect.is_some() {
+                        protect
+                    } else if fit {
                         targeting::pick_autonomous(me, &p.monsters, cfg, &bl)
                     } else {
                         None
                     }
                 }
+                // Soigneur de groupe : il ne se bat que contre ce qui l'attaque (ci-dessus) et garde son mana.
+                Mode::Companion(_) if self.role == Some(party::Role::Support) => None,
+                // Dégâts derrière un tank : la cible du chef une fois qu'il l'a engagée.
+                Mode::Companion(c) if self.role == Some(party::Role::Damage) && self.leader_tank && c.stance == Stance::Defensive => targeting::pick_after_tank(p.master.as_ref(), &p.monsters, &bl),
                 Mode::Companion(c) => {
                     let master = p.master.as_ref();
                     match c.stance {
@@ -829,7 +858,8 @@ impl Brain {
             // Soin (soi ou un allié à portée), sinon attaque, sinon renforcement s'il reste de quoi combattre.
             if let Some(a) = self.support(p, cfg, true, false, false) {
                 out.extend(a);
-            } else if let Some(s) = classes::pick_offensive_skill(me, &p.skills, dist) {
+            } else if let Some(s) = classes::pick_offensive_skill(me, &p.skills, dist).filter(|_| self.role != Some(party::Role::Support) || me.mp_ratio() > 0.5) {
+                // (Un soigneur de groupe garde la moitié de son mana pour les soins.)
                 out.push(Action::Cast { skill: s.id, target: t });
             } else if let Some(a) = self.support(p, cfg, false, cfg.buffs && me.mp_ratio() > 0.5, false) {
                 out.extend(a);
@@ -1214,7 +1244,8 @@ impl Brain {
         let allies = self.allies(p, cfg);
         let tries = &self.support_tries;
         let skip = |s: u32, t: EntityId| tries.iter().any(|x| x.0 == s && x.1 == t);
-        let plan = heals.then(|| support::pick_heal(&p.me, &allies, &p.skills, &skip)).flatten().or_else(|| buffs.then(|| support::pick_buff(&p.me, &allies, &p.skills, &skip)).flatten())?;
+        let ally_below = if self.role == Some(party::Role::Support) { support::HEALER_ALLY_HEAL_BELOW } else { support::ALLY_HEAL_BELOW };
+        let plan = heals.then(|| support::pick_heal(&p.me, &allies, &p.skills, ally_below, &skip)).flatten().or_else(|| buffs.then(|| support::pick_buff(&p.me, &allies, &p.skills, &skip)).flatten())?;
         let d = p.me.pos.dist2d(plan.at);
         if d <= plan.range {
             let cast_ms = p.skills.iter().find(|s| s.id == plan.skill).map(|s| s.cast_ms).unwrap_or(0);
