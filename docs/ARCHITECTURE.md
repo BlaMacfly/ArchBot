@@ -155,6 +155,16 @@ demandent encore. Prise, remise (première récompense au choix) et abandon rejo
 Donneurs : les PNJ de quête et les objets du monde dont le groupe donne ou reprend une quête (`quest_object`, lue
 par `quests::quest_objects` au premier tour, ArchCore ne les énumérant pas) ; un objet se désigne par l'EVENT_BASE
 { type 1, numéro de l'objet, -, 27 }, champ 3 d'AGPMEVENTQUEST à 1600, à 1500 unités au plus.
+Récolte : l'objet à rapporter qui ne vient pas de la quête et ne s'achète pas en or, mais que donnent les cadavres
+d'un monstre présent (`product.gather` et `product.results` d'ArchCore, au niveau de compétence le plus bas), rend la
+quête faisable s'il existe un PNJ « Adventurer » (événement de production, catégorie 0) et un marchand de l'outil.
+L'offre exige un de ces monstres, au niveau de la compétence du bot, à 30 000 unités du donneur et pas trop fort, et
+de quoi payer ce qu'il manque. `QuestView::harvest_prep` dit où obtenir la compétence (puis l'outil) et ce qu'il en
+coûtera (course `Prep`, action `PrepareHarvest` : fenêtre et apprentissage AGPMEVENTPRODUCT op 0 et 2, puis achat en
+boutique) ; ces monstres comptent comme proies de quête ; `Perception::corpse` donne le cadavre le plus proche que le
+bot peut récolter (compétence, outil, classe, objet demandé à son niveau, réservation du serveur). Le cerveau le
+récolte avant d'engager un nouveau monstre, sans agresseur : `HarvestBegin` (lancement de la compétence, qui réserve
+le cadavre), 5,6 s sur place, `HarvestEnd` (AGPMPRODUCT op 2). Un cadavre tenté n'est pas repris avant 30 s.
 
 **Marchands** (`ArchBot.Shopping`, `archcore/merchant.rs`). L'adaptateur recense au premier tour les PNJ dont la
 boutique vend une potion de vie (au prix en or seul) et un point praticable où les aborder ; il propose à chaque bot

@@ -107,6 +107,9 @@ pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Actio
         Action::GatherQuest(tid) => super::quests::gather(world, st, sid, tid).await?,
         Action::BuyForQuest(tid) => super::quests::buy(world, st, sid, tid).await?,
         Action::BuyGear => super::gear::buy(world, st, sid).await?,
+        Action::PrepareHarvest(tid) => super::quests::prepare(world, st, sid, tid).await?,
+        Action::HarvestBegin(corpse) => super::quests::harvest_begin(world, st, sid, corpse),
+        Action::HarvestEnd(corpse) => super::quests::harvest_end(world, st, sid, corpse).await?,
         Action::Shop { hp_potions, mp_potions, ammo } => super::merchant::shop(world, st, sid, hp_potions, mp_potions, ammo).await?,
         Action::Note(text) => {
             if let Some(p) = st.players.get(&sid) {

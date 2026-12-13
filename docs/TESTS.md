@@ -231,6 +231,13 @@ quêtes à la portée des bots ; ces quêtes demandant le niveau 28 au moins, au
 Cybrudrun passée orque de niveau 52 près d'Ivory Grave, « Strange Signs » en cours : la rend à l'objet 152502319,
 y prend « Crisis of Ivory Grave Village » puis part chasser le Suddener ; 0 erreur ; `sim bots` 16 PASS sur 16.
 
+Récolte sur les cadavres (20 bots, 15 min, puis un essai dirigé) : 2 998 quêtes à la portée des bots ; les premières
+quêtes de récolte demandant le niveau 7 à 9, aucune n'est prise par les bots de test (niveaux 2 à 7). Ozir, Huzym et
+Kretyth passés humains de niveau 8 : « Test of Suspicion » prise chez Rembrandt, Collection Skill apprise chez Kauman
+(300 or), Gathering Knife acheté (200), puis 6 récoltes et 1 échec sur les cerfs, la quête rendue par Huzym et Ozir ;
+0 erreur. Le premier essai a montré que le bot engageait un nouveau monstre avant de récolter : la récolte passe
+désormais avant (le scénario du simulateur ne reproduit pas ce cas).
+
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de
 travail.

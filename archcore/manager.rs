@@ -354,6 +354,17 @@ impl Manager {
                     p.quest_offer = self.bots.get(&sid).and_then(|e| e.quest_offer);
                     if let (Some(b), Some(pl)) = (&self.quests, st.players.get(&sid)) {
                         p.quests = b.views(&world.ctx, pl);
+                        // Récolte pour une quête : les monstres qui donnent l'objet comptent comme proies de quête, et le
+                        // cadavre le plus proche à récolter.
+                        if self.cfg.quests {
+                            let wanted = b.harvest_wanted(&world.ctx, pl);
+                            if !wanted.is_empty() {
+                                for m in p.monsters.iter_mut().filter(|m| !m.quest) {
+                                    m.quest = st.monsters.get(m.id).is_some_and(|x| wanted.contains(&x.tid));
+                                }
+                                p.corpse = b.corpse(&world.ctx, st, sid, self.cfg.scan_radius, now);
+                            }
+                        }
                     }
                 }
                 if !p.real_player_near && self.cfg.far_tick_divisor > 1 && (self.tick / slices) % self.cfg.far_tick_divisor as u64 != 0 {

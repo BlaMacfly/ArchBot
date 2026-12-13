@@ -145,6 +145,9 @@ pub struct Sim {
     pub quests_refused: bool,
     /// Ramassages sans effet (le serveur ne remet rien).
     pub gather_broken: bool,
+    /// Récolte lancée (cadavre, quand), cadavres déjà récoltés.
+    pub harvesting: Option<(EntityId, f64)>,
+    pub harvested_corpses: HashSet<EntityId>,
 }
 
 impl Sim {
@@ -202,6 +205,8 @@ impl Sim {
             quests_abandoned: 0,
             quests_refused: false,
             gather_broken: false,
+            harvesting: None,
+            harvested_corpses: HashSet::new(),
         }
     }
 
@@ -257,21 +262,30 @@ impl Sim {
             .quests
             .iter()
             .map(|q| {
-                let rest = q.kills >= q.need && q.gathered >= q.gather_need;
+                let rest = q.kills >= q.need && q.gathered >= q.gather_need && q.harvested >= q.harvest_need;
                 QuestView {
                     id: q.id,
                     done: rest && q.bought >= q.buy_need,
                     turn_in: Some(q.turn_in),
-                    area: (q.kills < q.need).then_some(q.area),
+                    area: (q.kills < q.need || q.harvested < q.harvest_need).then_some(q.area),
                     gather: (q.gathered < q.gather_need).then_some(q.gather_at),
                     purchase: (rest && q.bought < q.buy_need).then_some(QuestPurchase { at: q.buy_at, cost: q.buy_cost }),
+                    harvest_prep: (q.harvested < q.harvest_need && !q.prepared).then_some(QuestPurchase { at: q.prep_at, cost: q.prep_cost }),
                 }
             })
             .collect();
         p.quest_offer = self.quest_offer;
         for m in p.monsters.iter_mut() {
-            m.quest = self.quests.iter().any(|q| q.kills < q.need && q.mobs.contains(&m.id));
+            m.quest = self.quests.iter().any(|q| (q.kills < q.need && q.mobs.contains(&m.id)) || (q.harvested < q.harvest_need && q.harvest_mobs.contains(&m.id)));
         }
+        // Cadavre à récolter (comme l'hôte : préparé, objet encore à réunir, cadavre de moins de 20 s pas encore récolté).
+        let wanted: Vec<EntityId> = self.quests.iter().filter(|q| q.prepared && q.harvested < q.harvest_need).flat_map(|q| q.harvest_mobs.clone()).collect();
+        p.corpse = self
+            .mobs
+            .iter()
+            .filter(|m| !m.alive && wanted.contains(&m.id) && m.died_at.is_some_and(|d| self.t - d <= 20.0) && !self.harvested_corpses.contains(&m.id))
+            .min_by(|a, b| a.pos.dist2d(self.me.pos).total_cmp(&b.pos.dist2d(self.me.pos)))
+            .map(|m| CorpseView { id: m.id, pos: m.pos });
         p
     }
 
@@ -396,7 +410,7 @@ impl Sim {
                     }
                 }
                 Action::CompleteQuest(id) => {
-                    if let Some(i) = self.quests.iter().position(|q| q.id == *id && q.kills >= q.need && q.gathered >= q.gather_need && q.bought >= q.buy_need && q.turn_in.dist2d(self.me.pos) <= 650.0) {
+                    if let Some(i) = self.quests.iter().position(|q| q.id == *id && q.kills >= q.need && q.gathered >= q.gather_need && q.harvested >= q.harvest_need && q.bought >= q.buy_need && q.turn_in.dist2d(self.me.pos) <= 650.0) {
                         self.quests.remove(i);
                         self.quests_done += 1;
                         self.quest_offer = None;
@@ -407,6 +421,29 @@ impl Sim {
                     // Comme le serveur : un exemplaire à 1600 unités au plus de l'objet du monde, s'il en manque.
                     if let Some(q) = self.quests.iter_mut().filter(|_| !self.gather_broken).find(|q| q.id == *id && q.gathered < q.gather_need && q.gather_at.dist2d(self.me.pos) <= 1600.0) {
                         q.gathered += 1;
+                    }
+                }
+                Action::PrepareHarvest(id) => {
+                    // Comme le serveur : compétence et outil obtenus d'un coup, chez le PNJ (650 unités), payés.
+                    let (pos, money) = (self.me.pos, self.me.money);
+                    if let Some(q) = self.quests.iter_mut().find(|q| q.id == *id && !q.prepared && q.prep_at.dist2d(pos) <= 650.0 && money >= q.prep_cost) {
+                        q.prepared = true;
+                        self.me.money -= q.prep_cost;
+                    }
+                }
+                Action::HarvestBegin(c) => {
+                    // Comme le serveur : cadavre à 300 unités au plus, pas encore récolté.
+                    if self.mobs.iter().any(|m| m.id == *c && !m.alive && m.pos.dist2d(self.me.pos) <= 300.0) && !self.harvested_corpses.contains(c) {
+                        self.harvesting = Some((*c, self.t));
+                    }
+                }
+                Action::HarvestEnd(c) => {
+                    // La barre de 5,4 s écoulée sur place : un objet de plus pour la première quête qui en manque.
+                    if self.harvesting.take().is_some_and(|(h, t0)| h == *c && self.t - t0 >= 5.4) {
+                        self.harvested_corpses.insert(*c);
+                        if let Some(q) = self.quests.iter_mut().find(|q| q.prepared && q.harvested < q.harvest_need && q.harvest_mobs.contains(c)) {
+                            q.harvested += 1;
+                        }
                     }
                 }
                 Action::BuyForQuest(id) => {
@@ -643,6 +680,14 @@ pub struct SimQuest {
     pub bought: u32,
     pub buy_at: Pos,
     pub buy_cost: u64,
+    /// Objet à récolter `harvest_need` fois sur les cadavres de `harvest_mobs`, après la préparation (compétence et
+    /// outil) en `prep_at`, pour `prep_cost`.
+    pub harvest_need: u32,
+    pub harvested: u32,
+    pub harvest_mobs: Vec<EntityId>,
+    pub prep_at: Pos,
+    pub prep_cost: u64,
+    pub prepared: bool,
     pub mobs: Vec<EntityId>,
     pub turn_in: Pos,
     pub area: Pos,

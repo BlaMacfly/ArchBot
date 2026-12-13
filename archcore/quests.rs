@@ -5,8 +5,9 @@
 //! chacun présent dans les points d'apparition), objets à ramasser sur un objet du monde (`Object` / `ObjectItem`,
 //! chaque objet du monde connu et abordable), et l'objet à rapporter (`Complete_Item`), s'il y en a un, laissé par un
 //! monstre demandé (`DropItem`), ramassé, remis au départ (`Quest_TransItem`) ou vendu en or par un marchand (acheté
-//! quand le reste est rempli, juste avant la remise) ; rien de tout cela pour une quête de messager. Pas d'objet à
-//! trouver ailleurs. Le passage rejoue les paquets du client : fenêtre des quêtes
+//! quand le reste est rempli, juste avant la remise) ou récolté sur les cadavres d'un monstre présent (compétence de
+//! récolte et son outil obtenus d'abord : PNJ « Adventurer », puis marchand) ; rien de tout cela pour une quête de
+//! messager. Pas d'objet fabriqué ni vendu contre autre chose que de l'or. Le passage rejoue les paquets du client : fenêtre des quêtes
 //! du PNJ (AGPMEVENTQUEST op 0), puis prise (AGPMQUEST op 0), remise (op 2, première récompense au choix s'il y en a)
 //! ou abandon (op 6) ; le ramassage, l'op 11 sur l'objet du monde (au bout de la barre de 5 s du client, que le bot
 //! attend sur place). Niveau, race, classe, quête précédente, journal, portées, objectifs et place dans le sac restent
@@ -15,14 +16,21 @@
 //! Donneurs : les PNJ de quête, et les objets du monde qui portent l'événement de quête (table `quest_object`, lue au
 //! démarrage : ArchCore ne les énumère pas) ; un objet se désigne par un EVENT_BASE { type 1, numéro de l'objet, -,
 //! 27 }, à 1600 unités au plus.
+//!
+//! Récolte (`world/product.rs`) : apprise chez un PNJ de production de la catégorie 0 (AGPMEVENTPRODUCT op 0 puis
+//! op 2), outil acheté chez un marchand ; sur un cadavre que la compétence récolte à son niveau et qui peut donner
+//! l'objet demandé, le lancement de la compétence (AGPMSKILL, comme le client), puis la barre de 5,4 s que le bot
+//! attend sur place, puis AGPMPRODUCT op 2. Réussite, objet tiré, réservation du cadavre, portée et outil restent
+//! ceux du serveur.
 
 use super::merchant::{approach, approach_at};
 use super::perception::to_pos;
 use crate::info;
 use crate::world::npcs::event_function;
+use crate::world::product;
 use crate::world::quests::{self as q, QuestTemplate};
 use crate::world::{Player, World, WorldCtx, WorldState};
-use archbot::world::{Pos, QuestOffer, QuestPurchase, QuestView};
+use archbot::world::{CorpseView, Pos, QuestOffer, QuestPurchase, QuestView};
 use archcore_net::schema::{self, mini};
 use archcore_net::{build_mini, build_packet, decode_packet, Fields};
 use std::collections::{HashMap, HashSet};
@@ -61,6 +69,29 @@ pub struct QuestBoard {
     pub vendors: HashMap<u32, Vec<Pos>>,
     /// Quêtes qu'un bot sait remplir.
     pub suitable: HashSet<u32>,
+    /// Objets de quête récoltés sur des cadavres : (monstre présent, niveau de la compétence de récolte où il le donne).
+    pub harvest: HashMap<u32, Vec<(u32, u32)>>,
+    /// PNJ qui enseignent la récolte, et marchands qui vendent son outil : où les aborder.
+    pub adventurers: Vec<Pos>,
+    pub tool_vendors: Vec<Pos>,
+}
+
+/// Compétence de récolte (catégorie 0 de la production) et l'outil qu'elle exige.
+fn collection(ctx: &WorldCtx) -> Option<(u32, Option<u32>)> {
+    let skill = *ctx.product.skill_of.get(&product::CATEGORY_HUNT)?;
+    Some((skill, ctx.product.tools.get(&skill).copied()))
+}
+
+/// Niveau de la compétence de récolte du personnage, s'il l'a apprise.
+fn collection_level(ctx: &WorldCtx, p: &Player) -> Option<u32> {
+    collection(ctx).and_then(|(skill, _)| p.skills.by_tid(skill)).map(|o| o.level)
+}
+
+/// PNJ de production qui enseigne la récolte (catégorie 0) : le PNJ et son événement.
+fn teaches_collection(npc: &crate::world::npcs::Npc) -> Option<&crate::world::npcs::NpcEvent> {
+    npc.events
+        .iter()
+        .find(|e| e.function == event_function::PRODUCT && e.param("ProductCategory").and_then(|v| v.trim().parse::<i64>().ok()) == Some(product::CATEGORY_HUNT))
 }
 
 /// Monstres dont une quête a encore besoin : ceux à tuer pas encore au compte, et ceux qui laissent un objet pas
@@ -145,10 +176,33 @@ impl QuestBoard {
         for (item, at) in super::merchant::vendors(ctx, &wanted) {
             vendors.entry(item).or_default().push(at);
         }
+        // Récolte : objets que donnent les cadavres des monstres présents, au niveau de compétence le plus bas ; où
+        // apprendre la compétence et acheter son outil (sans l'un ou l'autre, rien ne se récolte).
+        let mut harvest: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
+        let (mut adventurers, mut tool_vendors) = (Vec::new(), Vec::new());
+        if let Some((skill, tool)) = collection(ctx) {
+            adventurers = ctx.npcs.npcs.iter().filter(|n| teaches_collection(n).is_some()).filter_map(|n| approach(ctx, n)).collect();
+            if let Some(tool) = tool {
+                tool_vendors = super::merchant::vendors(ctx, &HashSet::from([tool])).into_iter().map(|(_, at)| at).collect();
+            }
+            if !adventurers.is_empty() && (tool.is_none() || !tool_vendors.is_empty()) {
+                for (monster, g) in ctx.product.gather.iter().filter(|(m, g)| g.skill_tid == skill && spawns.contains_key(m)) {
+                    for ((_, level), items) in ctx.product.results.iter().filter(|((set, _), _)| *set == g.item_set) {
+                        for (item, _) in items.iter().filter(|(_, w)| *w > 0) {
+                            let list = harvest.entry(*item).or_default();
+                            match list.iter_mut().find(|(m, _)| m == monster) {
+                                Some(e) => e.1 = e.1.min(*level),
+                                None => list.push((*monster, *level)),
+                            }
+                        }
+                    }
+                }
+            }
+        }
         for (pos, group, object) in sources {
             let Some((give, _)) = ctx.quests.group(group) else { continue };
             for tid in give {
-                let Some(t) = ctx.quests.get(*tid).filter(|t| doable(t, |i| vendors.contains_key(&i))) else { continue };
+                let Some(t) = ctx.quests.get(*tid).filter(|t| doable(t, |i| vendors.contains_key(&i) || harvest.contains_key(&i))) else { continue };
                 if !t.hunts.iter().flatten().all(|h| spawns.contains_key(&h.monster)) {
                     continue;
                 }
@@ -169,7 +223,85 @@ impl QuestBoard {
             }
             givers.push(Giver { pos, group, object });
         }
-        QuestBoard { givers, spawns, objects, vendors, suitable }
+        QuestBoard { givers, spawns, objects, vendors, suitable, harvest, adventurers, tool_vendors }
+    }
+
+    /// L'objet à rapporter (`item`, au nombre `n`) se récolte : il ne vient pas de la quête et ne s'achète pas en or.
+    fn harvested(&self, t: &QuestTemplate, item: u32, n: i64) -> bool {
+        !from_quest(t, item, n) && !self.vendors.contains_key(&item) && self.harvest.contains_key(&item)
+    }
+
+    /// Monstres dont les cadavres donnent `item` à ce niveau de la compétence de récolte.
+    fn harvest_monsters(&self, item: u32, level: u32) -> Vec<u32> {
+        self.harvest.get(&item).map(|v| v.iter().filter(|(_, lv)| *lv <= level).map(|(m, _)| *m).collect()).unwrap_or_default()
+    }
+
+    /// Objets à récolter pour les quêtes en cours du personnage (pas encore réunis).
+    fn harvest_needs(&self, ctx: &WorldCtx, p: &Player) -> Vec<u32> {
+        p.quests
+            .active
+            .iter()
+            .filter(|a| self.suitable.contains(&a.tid))
+            .filter_map(|a| ctx.quests.get(a.tid))
+            .filter_map(|t| t.item.filter(|(item, n)| self.harvested(t, *item, *n) && held(p, *item) < *n).map(|(item, _)| item))
+            .collect()
+    }
+
+    /// Modèles des monstres à chasser pour récolter ce que demandent les quêtes en cours du personnage.
+    pub fn harvest_wanted(&self, ctx: &WorldCtx, p: &Player) -> HashSet<u32> {
+        let level = collection_level(ctx, p).unwrap_or(1);
+        self.harvest_needs(ctx, p).into_iter().flat_map(|item| self.harvest_monsters(item, level)).collect()
+    }
+
+    /// Ce qu'il manque pour récolter, et où l'obtenir : la compétence (PNJ le plus proche ; prix de la compétence et de
+    /// l'outil s'il manque aussi), sinon l'outil (marchand le plus proche). Marge de la taxe comprise.
+    fn prep(&self, ctx: &WorldCtx, p: &Player, from: Pos) -> Option<QuestPurchase> {
+        let (skill, tool) = collection(ctx)?;
+        let nearest = |v: &[Pos]| v.iter().copied().min_by(|x, y| x.dist2d(from).total_cmp(&y.dist2d(from)));
+        let tool_cost = tool.filter(|t| held(p, *t) == 0).map(|t| super::merchant::gold_price(ctx, t).map(|g| g.max(0) as u64));
+        let cost = |gold: u64| (gold as f64 * PURCHASE_MARGIN).ceil() as u64;
+        if p.skills.by_tid(skill).is_none() {
+            let learn = ctx.skills.get(skill).and_then(|t| t.level(1)).map_or(0, |l| l.learn_cost.max(0) as u64);
+            let tool = match tool_cost {
+                Some(price) => price?,
+                None => 0,
+            };
+            return Some(QuestPurchase { at: nearest(&self.adventurers)?, cost: cost(learn + tool) });
+        }
+        let price = tool_cost??;
+        Some(QuestPurchase { at: nearest(&self.tool_vendors)?, cost: cost(price) })
+    }
+
+    /// Cadavre le plus proche (à `radius` unités) que le personnage peut récolter maintenant pour une quête en cours :
+    /// compétence apprise et outil dans le sac, cadavre d'un monstre qui donne un objet demandé à son niveau, que le
+    /// serveur laisse récolter.
+    pub fn corpse(&self, ctx: &WorldCtx, st: &WorldState, sid: u32, radius: f64, now: std::time::Instant) -> Option<CorpseView> {
+        let p = st.players.get(&sid)?;
+        let (skill, tool) = collection(ctx)?;
+        let level = p.skills.by_tid(skill)?.level;
+        if tool.is_some_and(|t| held(p, t) == 0) {
+            return None;
+        }
+        let needs = self.harvest_needs(ctx, p);
+        if needs.is_empty() {
+            return None;
+        }
+        let class = p.factors.ftype[2];
+        let pos = p.ch.pos();
+        st.monsters
+            .near(pos, radius)
+            .filter(|m| product::is_corpse(m) && st.monsters.stats_of(m.tid).is_attackable())
+            .filter(|m| {
+                ctx.product.gather.get(&m.tid).is_some_and(|g| {
+                    g.skill_tid == skill
+                        && (1..=4).contains(&class)
+                        && g.classes & (1 << class) != 0
+                        && ctx.product.results(g.item_set, level).is_some_and(|list| list.iter().any(|(i, w)| *w > 0 && needs.contains(i)))
+                })
+            })
+            .filter(|m| product::may_harvest(st, sid, m.cid, now))
+            .min_by(|a, b| crate::world::combat::dist2d(a.pos, pos).total_cmp(&crate::world::combat::dist2d(b.pos, pos)))
+            .map(|m| CorpseView { id: m.cid, pos: to_pos(m.pos) })
     }
 
     /// Point d'apparition du monstre `tid` le plus proche de `from`.
@@ -198,7 +330,14 @@ impl QuestBoard {
             .filter_map(|a| {
                 let t = ctx.quests.get(a.tid)?;
                 let done = t.objectives_met(a, |i| held(p, i));
-                let area = nearest(wanted_monsters(t, a, |i| held(p, i)).into_iter().filter_map(|m| self.nearest_spawn(m, from)).map(|(pos, _)| pos).collect());
+                // Objet à récolter : les monstres qui le donnent au niveau de la compétence comptent parmi ceux à chasser.
+                let harvest = t.item.filter(|(item, n)| self.harvested(t, *item, *n) && held(p, *item) < *n).map(|(item, _)| item);
+                let mut hunted = wanted_monsters(t, a, |i| held(p, i));
+                if let Some(item) = harvest {
+                    hunted.extend(self.harvest_monsters(item, collection_level(ctx, p).unwrap_or(1)));
+                }
+                let area = nearest(hunted.into_iter().filter_map(|m| self.nearest_spawn(m, from)).map(|(pos, _)| pos).collect());
+                let harvest_prep = harvest.and_then(|_| self.prep(ctx, p, from));
                 let gather = nearest(wanted_objects(t, |i| held(p, i)).into_iter().filter_map(|(_, o)| self.objects.get(&o).copied()).collect());
                 // Objet à acheter, quand le reste est rempli : le marchand le plus proche et le prix, marge comprise.
                 let purchase = t.item.filter(|(item, n)| !done && !from_quest(t, *item, *n) && held(p, *item) < *n).and_then(|(item, n)| {
@@ -208,7 +347,7 @@ impl QuestBoard {
                     let price = super::merchant::gold_price(ctx, item)?;
                     Some(QuestPurchase { at, cost: ((n - held(p, item)) as f64 * price as f64 * PURCHASE_MARGIN).ceil() as u64 })
                 });
-                Some(QuestView { id: a.tid, done, turn_in: self.turn_in(ctx, a.tid, from), area, gather, purchase })
+                Some(QuestView { id: a.tid, done, turn_in: self.turn_in(ctx, a.tid, from), area, gather, purchase, harvest_prep })
             })
             .collect()
     }
@@ -246,6 +385,23 @@ impl QuestBoard {
                             return None;
                         }
                         far = far.max(d);
+                    }
+                    // Objet à récolter : un monstre qui le donne au niveau de la compétence, présent dans la zone de la
+                    // quête et pas trop fort ; ce qu'il manque pour récolter, à `max` au plus du PNJ et payable.
+                    if let Some((item, _)) = t.item.filter(|(item, n)| self.harvested(t, *item, *n)) {
+                        let mut best: Option<f64> = None;
+                        for m in self.harvest_monsters(item, collection_level(ctx, p).unwrap_or(1)) {
+                            if let Some((at, _)) = self.nearest_spawn(m, g.pos).filter(|(at, lv)| at.dist2d(g.pos) <= QUEST_AREA && *lv <= level + above) {
+                                best = Some(best.map_or(at.dist2d(g.pos), |b| b.min(at.dist2d(g.pos))));
+                            }
+                        }
+                        far = far.max(best?);
+                        if let Some(prep) = self.prep(ctx, p, g.pos) {
+                            if prep.at.dist2d(g.pos) > max || (p.ch.money as u64) < prep.cost {
+                                return None;
+                            }
+                        }
+                        return Some((far, t.tid));
                     }
                     // Objet à acheter : un marchand à `max` au plus du PNJ, et de quoi le payer.
                     if let Some((item, n)) = t.item.filter(|(item, n)| !from_quest(t, *item, *n)) {
@@ -305,6 +461,60 @@ pub async fn buy(world: &World, st: &mut WorldState, sid: u32, tid: u32) -> anyh
         super::merchant::buy_item(world, st, sid, item, missing).await?;
     }
     Ok(())
+}
+
+/// Préparation à la récolte pour la quête `tid` : chez le PNJ qui l'enseigne (à portée), la fenêtre puis
+/// l'apprentissage de la compétence, comme le client ; chez un marchand (à portée), l'achat de l'outil.
+pub async fn prepare(world: &World, st: &mut WorldState, sid: u32, tid: u32) -> anyhow::Result<()> {
+    let ctx = &world.ctx;
+    let Some(p) = st.players.get(&sid).filter(|p| p.in_game && !p.dead && p.quests.active(tid).is_some()) else { return Ok(()) };
+    let Some((skill, tool)) = collection(ctx) else { return Ok(()) };
+    let (cid, name, at) = (p.ch.id, p.ch.name.clone(), p.ch.pos());
+    let skill_name = ctx.skills.get(skill).map(|t| t.name.clone()).unwrap_or_else(|| skill.to_string());
+    if p.skills.by_tid(skill).is_none() {
+        let near = ctx
+            .npcs
+            .npcs
+            .iter()
+            .filter_map(|n| teaches_collection(n).map(|e| (n, e)))
+            .map(|(n, e)| (crate::world::combat::dist2d(n.pos, at), n, e))
+            .filter(|(d, ..)| *d <= crate::world::npc_events::range::PRODUCT)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, npc, ev)) = near {
+            let base = build_mini(&mini::EVENT_BASE, &Fields::new(&mini::EVENT_BASE).with(0, 3).with(1, npc.cid).with(2, ev.event_id).with(3, event_function::PRODUCT));
+            let s = &schema::EVENT_PRODUCT;
+            for f in [Fields::new(s).with(0, product::event_op::REQUEST).with(1, base.clone()).with(2, cid), Fields::new(s).with(0, product::event_op::LEARN_SKILL).with(1, base).with(2, cid).with(3, skill)] {
+                product::on_event(ctx, st, sid, &decode_packet(s, &build_packet(s, &f))?).await?;
+            }
+            let ok = st.players.get(&sid).is_some_and(|p| p.skills.by_tid(skill).is_some());
+            info!("[archbot] {name} {} {skill_name} chez {} pour récolter", if ok { "apprend" } else { "ne peut pas apprendre" }, npc.name);
+        }
+    }
+    let lacks_tool = |st: &WorldState| tool.filter(|t| st.players.get(&sid).is_some_and(|p| held(p, *t) == 0));
+    if let Some(t) = lacks_tool(st) {
+        // (L'achat est journalisé par `buy_item`.)
+        super::merchant::buy_item(world, st, sid, t, 1).await?;
+    }
+    Ok(())
+}
+
+/// Lancement de la récolte du cadavre `corpse` : la compétence de récolte, comme le client (le serveur vérifie
+/// cadavre, outil et réservation, et réserve le cadavre au bot).
+pub fn harvest_begin(world: &World, st: &mut WorldState, sid: u32, corpse: u32) {
+    let ctx = &world.ctx;
+    let Some((skill, _)) = collection(ctx) else { return };
+    let Some(id) = st.players.get(&sid).filter(|p| p.in_game && !p.dead).and_then(|p| p.skills.by_tid(skill)).map(|o| o.id) else { return };
+    crate::world::skills::start_cast(ctx, st, sid, id, corpse, false, None);
+}
+
+/// Fin de la barre de récolte : AGPMPRODUCT op 2 sur le cadavre, comme le client.
+pub async fn harvest_end(world: &World, st: &mut WorldState, sid: u32, corpse: u32) -> anyhow::Result<()> {
+    let ctx = &world.ctx;
+    let Some((skill, _)) = collection(ctx) else { return Ok(()) };
+    let Some((cid, id)) = st.players.get(&sid).filter(|p| p.in_game && !p.dead).and_then(|p| p.skills.by_tid(skill).map(|o| (p.ch.id, o.id))) else { return Ok(()) };
+    let s = &schema::PRODUCT;
+    let f = Fields::new(s).with(0, product::op::GATHER).with(1, cid).with(2, id).with(3, corpse);
+    product::on_packet(ctx, st, sid, &decode_packet(s, &build_packet(s, &f))?).await
 }
 
 /// Modèles des monstres dont les quêtes en cours du personnage ont encore besoin.

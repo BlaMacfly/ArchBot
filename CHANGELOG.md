@@ -1,5 +1,20 @@
 # Journal des versions
 
+## Non publié — 2026-12-13 (récolte sur les cadavres)
+
+- **Objets de quête récoltés** : l'objet à rapporter qui ne vient pas de la quête et ne se vend pas en or, mais se
+  récolte sur les cadavres d'un monstre présent (cuir, corne, dent, viande, organe…), rend la quête faisable : 341
+  quêtes de plus, 2 998 à la portée des bots. Le bot apprend d'abord Collection Skill chez un PNJ « Adventurer »
+  (fenêtre puis apprentissage, AGPMEVENTPRODUCT op 0 et 2), achète le Gathering Knife chez un marchand, chasse les
+  monstres qui donnent l'objet au niveau de sa compétence, puis récolte leurs cadavres comme le client : lancement de
+  la compétence, barre de 5,4 s sur place, AGPMPRODUCT op 2. Réussite, objet tiré, réservation du cadavre, portée et
+  outil restent ceux d'ArchCore.
+- La récolte passe avant un nouveau combat quand aucun monstre n'attaque (le cadavre disparaît au bout de 20 s).
+- Récoltes et préparations comptées dans le statut du bot et dans `/bot stats` (`harvest_end`, `harvest_prep`).
+- Vérifié : ArchBot 82 tests (1 scénario de plus), ArchCore patché 422 tests, `sim bots` 16/16 ; essai dirigé (trois
+  humains au niveau 8) : Collection Skill apprise chez Kauman, couteau acheté, 6 récoltes et 1 échec, « Test of
+  Suspicion » rendue par Huzym et Ozir, 0 erreur.
+
 ## Non publié — 2026-12-13 (quêtes des objets du monde)
 
 - **Objets du monde donneurs de quêtes** : les objets qui portent l'événement de quête (table `quest_object`, lue au

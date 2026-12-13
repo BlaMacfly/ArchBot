@@ -91,6 +91,9 @@ pub struct BrainStats {
     pub quest_gathers: u32,
     /// Achats d'un objet de quête chez un marchand.
     pub quest_purchases: u32,
+    /// Récoltes sur un cadavre pour une quête, et passages pour s'y préparer (compétence, outil).
+    pub harvests: u32,
+    pub harvest_preps: u32,
     /// Soins lancés sur un allié, renforcements lancés (sur soi ou un allié).
     pub ally_heals: u32,
     pub buffs: u32,
@@ -141,6 +144,11 @@ const GATHER_COOLDOWN: Duration = Duration::from_secs(2);
 const GATHER_TRIES: usize = 12;
 /// Barre de ramassage du client : le bot reste sur place ce temps-là.
 const GATHER_TIME: Duration = Duration::from_secs(5);
+/// Récolte d'un cadavre : distance d'où la lancer (le serveur accepte 250 unités plus sa marge), barre du client
+/// (5,4 s) avant de récolter, délai avant de retenter un cadavre dont le lancement n'a rien donné.
+const HARVEST_REACH: f64 = 200.0;
+const HARVEST_TIME: Duration = Duration::from_millis(5600);
+const HARVEST_RETRY: Duration = Duration::from_secs(30);
 /// Distance au marchand pour commercer (le serveur accepte 600 unités plus sa marge).
 const SHOP_REACH: f64 = 450.0;
 /// Course chez le marchand : durée au plus, puis attente avant la suivante.
@@ -212,6 +220,11 @@ pub struct Brain {
     /// Ramassages récents (quête, instant) et quêtes dont le ramassage est laissé de côté (jusqu'à quand).
     gather_tries: Vec<(u32, Instant)>,
     gather_skip: Vec<(u32, Instant)>,
+    /// Récolte en cours (cadavre, lancée quand) et cadavres déjà tentés (jusqu'à quand ne pas y revenir).
+    harvest: Option<(EntityId, Instant)>,
+    harvest_tried: Vec<(EntityId, Instant)>,
+    /// Lieux de préparation à la récolte déjà visités (jusqu'à quand ne pas y revenir).
+    prep_tried: Vec<(Pos, Instant)>,
     /// Soins et renforcements récents (compétence, cible, jusqu'à quand ne pas les relancer).
     support_tries: Vec<(u32, EntityId, Instant)>,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
@@ -237,6 +250,8 @@ pub enum Errand {
     Gather(u32),
     Buy(u32),
     Gear,
+    /// Se préparer à récolter pour la quête (compétence, outil).
+    Prep(u32),
 }
 
 impl Errand {
@@ -249,6 +264,7 @@ impl Errand {
             Errand::TakeQuest(_) | Errand::TurnIn(_) => "quest",
             Errand::Gather(_) => "gather",
             Errand::Buy(_) => "quest shop",
+            Errand::Prep(_) => "harvest prep",
         }
     }
 }
@@ -302,6 +318,9 @@ impl Brain {
             quest_seen: Vec::new(),
             gather_tries: Vec::new(),
             gather_skip: Vec::new(),
+            harvest: None,
+            harvest_tried: Vec::new(),
+            prep_tried: Vec::new(),
             support_tries: Vec::new(),
             progress: None,
             rng: StdRng::seed_from_u64(seed),
@@ -456,7 +475,7 @@ impl Brain {
             None => mode,
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand, {} chez le réparateur et {} pour de l'équipement{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s) et {} achat(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand, {} chez le réparateur et {} pour de l'équipement{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s), {} récolte(s) et {} achat(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -477,6 +496,7 @@ impl Brain {
             self.stats.quests_done,
             self.stats.quests_abandoned,
             self.stats.quest_gathers,
+            self.stats.harvests,
             self.stats.quest_purchases,
             self.stats.level_ups,
             self.stats.exp_gained
@@ -618,8 +638,15 @@ impl Brain {
         // Butin à portée, sans agresseur : ramassé avant d'engager un nouveau monstre.
         let loot_first = threat.count == 0 && cfg.allow_loot && p.me.free_slots > 0 && self.loot_blocked_until.is_none_or(|t| now >= t) && p.items.iter().any(|i| i.mine);
 
+        // Récolte en cours ou cadavre à récolter pour une quête, sans agresseur : avant d'engager un nouveau monstre (le
+        // cadavre disparaît vite).
+        let harvest_first = threat.count == 0
+            && cfg.quests
+            && matches!(self.mode, Mode::Autonomous)
+            && (self.harvest.is_some() || p.corpse.is_some_and(|c| !self.harvest_tried.iter().any(|(id, until)| *id == c.id && now < *until)));
+
         // Combat.
-        if let Some(t) = if loot_first { None } else { self.choose_target(p, cfg, &threat) } {
+        if let Some(t) = if loot_first || harvest_first { None } else { self.choose_target(p, cfg, &threat) } {
             if self.state != BotState::Combat {
                 self.enter(BotState::Combat, now, if threat.count > 0 { "attacked" } else { "target" });
                 self.nav.clear();
@@ -669,6 +696,11 @@ impl Brain {
         }
         if self.state == BotState::Looting {
             self.enter(BotState::Idle, now, "loot done");
+        }
+
+        // Récolte d'un cadavre pour une quête, à l'écart du combat : lancement, barre du client, récolte.
+        if self.harvest_tick(p, cfg, &mut out) {
+            return out;
         }
 
         // Progression, à l'écart du combat.
@@ -962,6 +994,13 @@ impl Brain {
                         // Réussi, la quête est remplie et l'achat ne revient pas ; manqué, il attend dix minutes.
                         self.gather_skip.push((id, now + QUEST_SKIP));
                     }
+                    Errand::Prep(id) => {
+                        out.push(Action::PrepareHarvest(id));
+                        self.stats.harvest_preps += 1;
+                        // Réussi, l'étape ne revient pas (la suivante, ailleurs, reste permise) ; manqué, ce lieu
+                        // attend dix minutes.
+                        self.prep_tried.push((m, now + QUEST_SKIP));
+                    }
                     Errand::Gather(id) => {
                         out.push(Action::GatherQuest(id));
                         self.stats.quest_gathers += 1;
@@ -997,6 +1036,7 @@ impl Brain {
                     Errand::TurnIn(_) => "quest returned",
                     Errand::Gather(_) => "gathered",
                     Errand::Buy(_) => "quest item bought",
+                    Errand::Prep(_) => "harvest prepared",
                 });
                 return;
             }
@@ -1327,6 +1367,20 @@ impl Brain {
                 return Some((b.at, Errand::Buy(q.id)));
             }
         }
+        // Objet à récolter sur des cadavres, sans la compétence ou sans l'outil : chez qui les obtenir, de quoi payer.
+        if quest_ok && p.me.free_slots >= 1 {
+            if let Some((q, b)) = p
+                .quests
+                .iter()
+                .filter(|q| !q.done && !skip_gather(q.id))
+                .filter_map(|q| q.harvest_prep.map(|b| (q, b)))
+                .filter(|(_, b)| !self.prep_tried.iter().any(|(at, until)| at.dist2d(b.at) < SHOP_REACH && p.now < *until))
+                .filter(|(_, b)| p.me.money >= b.cost && b.at.dist2d(p.me.pos) <= cfg.max_travel_units)
+                .min_by(|a, b| a.1.at.dist2d(p.me.pos).total_cmp(&b.1.at.dist2d(p.me.pos)))
+            {
+                return Some((b.at, Errand::Prep(q.id)));
+            }
+        }
         // Objet du monde à ramasser pour une quête en cours (une place dans le sac), à distance de voyage.
         if quest_ok && p.me.free_slots >= 1 {
             if let Some((q, at)) = p
@@ -1357,6 +1411,7 @@ impl Brain {
         let now = p.now;
         self.quest_skip.retain(|(_, until)| now < *until);
         self.gather_skip.retain(|(_, until)| now < *until);
+        self.prep_tried.retain(|(_, until)| now < *until);
         for (id, _, done) in &self.quest_seen {
             if *done && !p.quests.iter().any(|q| q.id == *id) {
                 self.stats.quests_done += 1;
@@ -1380,6 +1435,47 @@ impl Brain {
             return None;
         }
         self.quest_seen.iter().find(|(_, since, done)| !done && now.saturating_duration_since(*since) >= QUEST_GIVE_UP).map(|(id, ..)| *id)
+    }
+
+    /// Récolte d'un cadavre pour une quête en cours (bot autonome, sans cible ni agresseur) : s'en approcher, lancer la récolte,
+    /// rester sur place le temps de la barre du client, puis récolter. Rend vrai quand le tour est pris par la récolte.
+    fn harvest_tick(&mut self, p: &Perception, cfg: &BotConfig, out: &mut Vec<Action>) -> bool {
+        let now = p.now;
+        self.harvest_tried.retain(|(_, until)| now < *until);
+        // (Le drapeau de combat dure encore après une victoire : c'est l'absence de cible et d'agresseur qui compte.)
+        let threatened = self.target.is_some() || p.monsters.iter().any(|m| m.alive && m.aggro_me);
+        if !cfg.quests || !matches!(self.mode, Mode::Autonomous) || threatened {
+            self.harvest = None;
+            return false;
+        }
+        if let Some((corpse, since)) = self.harvest {
+            if now.saturating_duration_since(since) < HARVEST_TIME {
+                return true;
+            }
+            out.push(Action::HarvestEnd(corpse));
+            self.stats.harvests += 1;
+            self.harvest = None;
+            self.enter(BotState::Idle, now, "harvested");
+            return true;
+        }
+        let Some(c) = p.corpse.filter(|c| !self.harvest_tried.iter().any(|(id, _)| *id == c.id)) else { return false };
+        let d = p.me.pos.dist2d(c.pos);
+        if d <= HARVEST_REACH {
+            if p.me.moving() {
+                out.push(Action::Stop);
+            }
+            out.push(Action::HarvestBegin(c.id));
+            self.harvest = Some((c.id, now));
+            self.harvest_tried.push((c.id, now + HARVEST_RETRY));
+            self.nav.clear();
+            self.enter(BotState::Idle, now, "harvest");
+        } else {
+            let spot = p.me.pos.at_distance_from(c.pos, HARVEST_REACH * 0.5);
+            if p.me.dest.is_none_or(|dst| dst.dist2d(spot) > ARRIVAL_TOLERANCE) {
+                out.push(Action::MoveTo(spot));
+            }
+        }
+        true
     }
 
     /// Coin où chasser pour une quête en cours non remplie, s'il est loin du centre de chasse actuel et pas écarté.
@@ -1406,7 +1502,7 @@ impl Brain {
                 Errand::Gear => self.next_gear = Some(now + GEAR_COOLDOWN),
                 Errand::TakeQuest(_) | Errand::TurnIn(_) => self.next_quest = Some(now + QUEST_COOLDOWN),
                 Errand::Gather(_) => self.next_quest = Some(now + GATHER_COOLDOWN),
-                Errand::Buy(_) => self.next_quest = Some(now + QUEST_COOLDOWN),
+                Errand::Buy(_) | Errand::Prep(_) => self.next_quest = Some(now + QUEST_COOLDOWN),
             }
         }
         self.errand = None;

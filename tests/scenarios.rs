@@ -728,7 +728,7 @@ fn quete_de_ramassage_sur_un_objet_du_monde() {
     assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; actions : {:?}", brain.stats, sim.actions);
     assert_eq!(brain.stats.quest_gathers, 3, "un ramassage par objet");
     assert_eq!(sim.actions.get("quest_gather").copied(), Some(3));
-    assert!(brain.status_line().contains("3 ramassage(s) et 0 achat(s) de quête"));
+    assert!(brain.status_line().contains("3 ramassage(s), 0 récolte(s) et 0 achat(s) de quête"));
 }
 
 /// Ramassage refusé par le serveur (objet introuvable) : douze essais, puis l'objet est laissé de côté.
@@ -770,6 +770,43 @@ fn objet_de_quete_achete_chez_le_marchand() {
     let mut brain = Brain::new(70);
     sim.run(&mut brain, &cfg(), 600.0, 0.5);
     assert_eq!(sim.actions.get("quest_buy").copied().unwrap_or(0), 0, "{:?}", sim.actions);
+    assert_eq!(sim.quests_done, 0);
+}
+
+/// Quête dont l'objet se récolte sur des cadavres : d'abord la compétence et l'outil (à 5000 unités), puis trois
+/// récoltes sur les monstres tués, chacune au bout de la barre du client, enfin la remise ; sans de quoi payer la
+/// préparation, ni préparation ni récolte.
+#[test]
+fn objet_de_quete_recolte_sur_les_cadavres() {
+    let giver = Pos::new(-2000.0, 0.0, 0.0);
+    let area = Pos::new(-1500.0, 0.0, 1200.0);
+    let make = || {
+        let mut sim = monde_aux_quetes();
+        let mobs: Vec<EntityId> = (0..4).map(|i| 0x5000_0800 + i).collect();
+        for (i, id) in mobs.iter().enumerate() {
+            sim.mobs.push(Mob::new(*id, Pos::new(-1500.0 + 300.0 * i as f32, 0.0, 1200.0), 3, 40, 2));
+        }
+        // Monstres qui réapparaissent vite : une nouvelle proie est toujours là, la récolte passe avant elle.
+        sim.respawn_secs = Some(3.0);
+        sim.quest_offer = Some(QuestOffer { id: 6, giver });
+        sim.quest_template = Some(SimQuest { id: 6, area, harvest_need: 3, harvest_mobs: mobs, prep_at: Pos::new(-2000.0, 0.0, -5000.0), prep_cost: 400, turn_in: giver, ..Default::default() });
+        sim
+    };
+    let mut sim = make();
+    let mut brain = Brain::new(71);
+    sim.run(&mut brain, &cfg(), 900.0, 0.5);
+    assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; actions : {:?}", brain.stats, sim.actions);
+    assert_eq!(sim.actions.get("harvest_prep").copied(), Some(1), "{:?}", sim.actions);
+    assert_eq!(sim.actions.get("harvest_end").copied(), Some(3), "{:?}", sim.actions);
+    assert_eq!(brain.stats.harvests, 3);
+    assert!(brain.status_line().contains("3 récolte(s)"));
+    // Pas de quoi payer la préparation : ni préparation ni récolte, pas de remise.
+    let mut sim = make();
+    sim.me.money = 100;
+    let mut brain = Brain::new(72);
+    sim.run(&mut brain, &cfg(), 600.0, 0.5);
+    assert_eq!(sim.actions.get("harvest_prep").copied().unwrap_or(0), 0, "{:?}", sim.actions);
+    assert_eq!(sim.actions.get("harvest").copied().unwrap_or(0), 0, "{:?}", sim.actions);
     assert_eq!(sim.quests_done, 0);
 }
 

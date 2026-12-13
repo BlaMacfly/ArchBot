@@ -381,6 +381,15 @@ pub struct Perception<'a> {
     pub quest_offer: Option<QuestOffer>,
     /// Itinéraires par un portail vers un terrain de chasse de son niveau, du moins long au plus long.
     pub portal_routes: Vec<PortalRoute>,
+    /// Cadavre le plus proche que le bot peut récolter pour une quête en cours (compétence et outil en main).
+    pub corpse: Option<CorpseView>,
+}
+
+/// Cadavre à récolter : son identifiant et sa position.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CorpseView {
+    pub id: EntityId,
+    pub pos: Pos,
 }
 
 /// Quête en cours : objectifs remplis, PNJ où la rendre (où l'aborder), coin où chasser ce qu'il reste à tuer (point
@@ -395,6 +404,9 @@ pub struct QuestView {
     pub gather: Option<Pos>,
     /// Le reste rempli, objet à rapporter vendu en boutique : où l'acheter et ce qu'il coûtera au plus.
     pub purchase: Option<QuestPurchase>,
+    /// Objet à rapporter qui se récolte sur des cadavres, sans compétence de récolte ou sans son outil : où les
+    /// obtenir (PNJ qui enseigne la récolte, puis marchand qui vend l'outil) et ce qu'il en coûtera au plus.
+    pub harvest_prep: Option<QuestPurchase>,
 }
 
 /// Achat d'un objet de quête : marchand qui le vend (où l'aborder) et coût prévu, taxe comprise.
@@ -465,6 +477,7 @@ impl<'a> Perception<'a> {
             quests: Vec::new(),
             quest_offer: None,
             portal_routes: Vec::new(),
+            corpse: None,
         }
     }
 
@@ -523,6 +536,13 @@ pub enum Action {
     BuyForQuest(u32),
     /// Chez le marchand : acheter les pièces d'équipement meilleures que celles portées, que la bourse permet.
     BuyGear,
+    /// Chez le PNJ qui enseigne la récolte ou le marchand qui vend son outil : se préparer à récolter ce que demande
+    /// la quête (apprendre la compétence, acheter l'outil).
+    PrepareHarvest(u32),
+    /// Près du cadavre : lancer la récolte (le serveur le réserve au bot).
+    HarvestBegin(EntityId),
+    /// La barre de récolte écoulée : récolter le cadavre.
+    HarvestEnd(EntityId),
     /// Trace pour le journal de l'hôte (mode debug).
     Note(String),
 }
@@ -554,6 +574,9 @@ impl Action {
             Action::GatherQuest(_) => "quest_gather",
             Action::BuyForQuest(_) => "quest_buy",
             Action::BuyGear => "gear_buy",
+            Action::PrepareHarvest(_) => "harvest_prep",
+            Action::HarvestBegin(_) => "harvest",
+            Action::HarvestEnd(_) => "harvest_end",
             Action::Note(_) => "note",
         }
     }
