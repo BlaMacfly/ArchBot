@@ -164,6 +164,9 @@ fn from_quest(t: &QuestTemplate, item: u32, n: i64) -> bool {
 
 /// Marge sur le prix d'un objet de quête acheté (taxe de la région).
 const PURCHASE_MARGIN: f64 = 1.3;
+/// Niveau de recette le plus haut qu'un bot atteint en s'entraînant (fabrications de recettes de son niveau) : au-delà,
+/// des milliers de fabrications.
+pub const TRAINING_MAX: u32 = 5;
 
 impl QuestBoard {
     pub fn build(ctx: &WorldCtx, st: &WorldState, quest_objects: &[u32]) -> Self {
@@ -207,6 +210,10 @@ impl QuestBoard {
                 wanted.extend(c.materials.iter().map(|(m, _)| *m));
             }
         }
+        // Et ceux des recettes d'entraînement possibles.
+        for c in ctx.product.composes.values().filter(|c| c.title_tid == 0 && c.category != product::CATEGORY_HUNT && c.item_level < TRAINING_MAX) {
+            wanted.extend(c.materials.iter().map(|(m, _)| *m));
+        }
         let mut vendors: HashMap<u32, Vec<Pos>> = HashMap::new();
         for (item, at) in super::merchant::vendors(ctx, &wanted) {
             vendors.entry(item).or_default().push(at);
@@ -249,7 +256,7 @@ impl QuestBoard {
             .filter(|item| !vendors.contains_key(item) && !harvest.contains_key(item))
             .filter(|item| {
                 ctx.product.composes.get(item).is_some_and(|c| {
-                    c.title_tid == 0 && c.category != product::CATEGORY_HUNT && ready(c.category) && c.materials.iter().all(|(m, _)| vendors.contains_key(m) || harvest.contains_key(m))
+                    c.title_tid == 0 && c.category != product::CATEGORY_HUNT && c.item_level <= TRAINING_MAX && ready(c.category) && c.materials.iter().all(|(m, _)| vendors.contains_key(m) || harvest.contains_key(m))
                 })
             })
             .collect();
@@ -296,6 +303,34 @@ impl QuestBoard {
         (!from_quest(t, item, n) && self.crafts.contains(&item)).then(|| ctx.product.composes.get(&item)).flatten()
     }
 
+    /// Recette à fabriquer maintenant pour la recette visée `c` : elle-même si la compétence (niveau 1 tant qu'elle n'est
+    /// pas apprise) l'atteint ; sinon, jusqu'à `TRAINING_MAX`, une recette d'entraînement de son niveau ; à défaut, `c`
+    /// (que la préparation refusera).
+    fn craft_now<'a>(&self, ctx: &'a WorldCtx, p: &Player, c: &'a product::Compose) -> &'a product::Compose {
+        let level = production(ctx, c.category).and_then(|(skill, _)| p.skills.by_tid(skill)).map_or(1, |o| o.level);
+        if c.item_level <= level || c.item_level > TRAINING_MAX {
+            return c;
+        }
+        self.training(ctx, p, c.category, level).unwrap_or(c)
+    }
+
+    /// Recette d'entraînement de la catégorie `category` au niveau de compétence `level` : sans titre, de ce niveau au
+    /// plus, chaque matériau acheté en or ou récolté au niveau de récolte du personnage ; celle à laquelle il manque le
+    /// moins de matériaux à récolter (le butin de récolte est tiré au hasard : on fabrique avec ce qui est tombé), puis
+    /// une recette déjà apprise, puis la moins chère.
+    fn training<'a>(&self, ctx: &'a WorldCtx, p: &Player, category: i64, level: u32) -> Option<&'a product::Compose> {
+        let hl = collection_level(ctx, p).unwrap_or(1);
+        ctx.product
+            .composes
+            .values()
+            .filter(|c| c.category == category && c.title_tid == 0 && c.item_level <= level)
+            .filter(|c| c.materials.iter().all(|(m, _)| self.vendors.contains_key(m) || !self.harvest_monsters(*m, hl).is_empty()))
+            .min_by_key(|c| {
+                let harvested: i64 = c.materials.iter().filter(|(m, _)| !self.vendors.contains_key(m)).map(|(m, k)| (*k - held(p, *m)).max(0)).sum();
+                (harvested, !p.recipes.contains(&c.result_tid), c.price, c.result_tid)
+            })
+    }
+
     /// Ce qu'il reste à réunir pour l'objet de la quête `t` : rien s'il est dans le sac ; lui-même à récolter ; ou, pour
     /// une fabrication, les matériaux d'une fabrication pas encore dans le sac (récoltés ou achetés).
     fn needs<'a>(&self, ctx: &'a WorldCtx, p: &Player, t: &QuestTemplate) -> Needs<'a> {
@@ -303,7 +338,7 @@ impl QuestBoard {
         let Some((item, n)) = t.item.filter(|(item, n)| held(p, *item) < *n) else { return out };
         if self.harvested(t, item, n) {
             out.harvest.push(item);
-        } else if let Some(c) = self.recipe(ctx, t, item, n) {
+        } else if let Some(c) = self.recipe(ctx, t, item, n).map(|c| self.craft_now(ctx, p, c)) {
             for &(m, k) in &c.materials {
                 let miss = k - held(p, m);
                 if miss > 0 {
@@ -468,7 +503,11 @@ impl QuestBoard {
                     let gold: f64 = nd.buy.iter().map(|(m, k)| super::merchant::gold_price(ctx, *m).unwrap_or(0) as f64 * *k as f64).sum();
                     Some(QuestPurchase { at, cost: (gold * PURCHASE_MARGIN).ceil() as u64 })
                 });
-                Some(QuestView { id: a.tid, done, turn_in: self.turn_in(ctx, a.tid, from), area, gather, purchase, harvest_prep, craft })
+                // Expérience des compétences de la fabrication et de la récolte : elle monte pendant un entraînement (une
+                // fabrication, ou une récolte de ses matériaux).
+                let exp = |category: i64| production(ctx, category).and_then(|(skill, _)| p.skills.by_tid(skill)).map_or(0, |o| o.exp as u64);
+                let progress = nd.recipe.map_or(0, |c| exp(c.category) + exp(product::CATEGORY_HUNT));
+                Some(QuestView { id: a.tid, done, turn_in: self.turn_in(ctx, a.tid, from), area, gather, purchase, harvest_prep, craft, progress })
             })
             .collect()
     }
@@ -676,7 +715,12 @@ pub async fn craft(world: &World, st: &mut WorldState, board: Option<&QuestBoard
     let (Some(board), Some(t)) = (board, ctx.quests.get(tid)) else { return Ok(()) };
     let Some(p) = st.players.get(&sid).filter(|p| p.in_game && !p.dead && p.quests.active(tid).is_some()) else { return Ok(()) };
     let Some(c) = board.needs(ctx, p, t).recipe else { return Ok(()) };
-    let Some(skill) = production(ctx, c.category).and_then(|(skill, _)| p.skills.by_tid(skill)).map(|o| o.id) else { return Ok(()) };
+    let Some(owned) = production(ctx, c.category).and_then(|(skill, _)| p.skills.by_tid(skill)).copied() else { return Ok(()) };
+    let skill = owned.id;
+    if let Some((item, _)) = t.item.filter(|(item, _)| *item != c.result_tid) {
+        let goal = ctx.product.composes.get(&item).map_or(0, |g| g.item_level);
+        info!("[archbot] {} s'entraîne : {} (compétence au niveau {}, {} d'expérience ; recette visée au niveau {goal})", p.ch.name, c.name, owned.level, owned.exp);
+    }
     let s = &schema::PRODUCT;
     let f = Fields::new(s).with(0, product::op::COMPOSE).with(1, p.ch.id).with(2, skill).with(3, c.result_tid).with(4, 0);
     product::on_packet(ctx, st, sid, &decode_packet(s, &build_packet(s, &f))?).await

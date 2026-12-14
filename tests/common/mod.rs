@@ -274,6 +274,7 @@ impl Sim {
                     purchase: ((rest || crafting && q.crafted < q.craft_need) && q.bought < q.buy_need).then_some(QuestPurchase { at: q.buy_at, cost: q.buy_cost }),
                     harvest_prep: ((q.harvested < q.harvest_need || q.crafted < q.craft_need) && !q.prepared).then_some(QuestPurchase { at: q.prep_at, cost: q.prep_cost }),
                     craft: q.prepared && q.harvested >= q.harvest_need && q.bought >= q.buy_need && q.crafted < q.craft_need,
+                    progress: q.trained as u64 * 10,
                 }
             })
             .collect();
@@ -437,7 +438,13 @@ impl Sim {
                 Action::CraftForQuest(id) => {
                     // Comme le serveur : préparé, matériaux réunis (les récoltes), une fabrication réussie.
                     if let Some(q) = self.quests.iter_mut().find(|q| q.id == *id && q.prepared && q.harvested >= q.harvest_need && q.bought >= q.buy_need && q.crafted < q.craft_need) {
-                        q.crafted += 1;
+                        if q.trained < q.train_need {
+                            // Entraînement : les matériaux récoltés sont consommés, l'expérience avance.
+                            q.trained += 1;
+                            q.harvested = 0;
+                        } else {
+                            q.crafted += 1;
+                        }
                     }
                 }
                 Action::HarvestBegin(c) => {
@@ -600,6 +607,8 @@ impl Sim {
         for m in &mut self.mobs {
             if !m.alive {
                 if m.respawn_at.is_some_and(|r| self.t >= r) {
+                    // Un monstre réapparu est un nouveau cadavre à venir (le même identifiant ici).
+                    self.harvested_corpses.remove(&m.id);
                     m.alive = true;
                     m.hp = m.hp_max;
                     m.pos = m.home;
@@ -702,6 +711,10 @@ pub struct SimQuest {
     /// faite.
     pub craft_need: u32,
     pub crafted: u32,
+    /// Fabrications d'entraînement à faire d'abord (compétence trop basse pour la recette) : chacune consomme les
+    /// récoltes et fait avancer l'expérience (10 par fabrication), sans compter pour la quête.
+    pub train_need: u32,
+    pub trained: u32,
     pub mobs: Vec<EntityId>,
     pub turn_in: Pos,
     pub area: Pos,

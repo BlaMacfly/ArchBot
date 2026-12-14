@@ -895,6 +895,36 @@ fn objet_de_quete_fabrique() {
     assert!(brain.status_line().contains("2 récolte(s), 1 fabrication(s)"), "{}", brain.status_line());
 }
 
+/// Recette au-dessus de la compétence : le bot s'entraîne (récoltes puis fabrications d'entraînement) bien au-delà des
+/// 45 minutes après lesquelles une quête qui n'avance pas est abandonnée ; l'expérience qui monte la garde, puis la
+/// vraie fabrication et la remise.
+#[test]
+fn entrainement_avant_la_recette() {
+    let giver = Pos::new(-2000.0, 0.0, 0.0);
+    let area = Pos::new(-1500.0, 0.0, 1200.0);
+    let mut sim = monde_aux_quetes();
+    let mobs: Vec<EntityId> = (0..3).map(|i| 0x5000_0a00 + i).collect();
+    for (i, id) in mobs.iter().enumerate() {
+        sim.mobs.push(Mob::new(*id, Pos::new(-1500.0 + 300.0 * i as f32, 0.0, 1200.0), 3, 40, 2));
+    }
+    sim.respawn_secs = Some(3.0);
+    sim.me.hp_potions = 200;
+    sim.quest_offer = Some(QuestOffer { id: 8, giver });
+    sim.quest_template = Some(SimQuest { id: 8, area, harvest_need: 2, harvest_mobs: mobs, craft_need: 1, train_need: 400, prep_at: Pos::new(-2000.0, 0.0, -3000.0), prep_cost: 900, turn_in: giver, ..Default::default() });
+    let mut brain = Brain::new(75);
+    sim.run(&mut brain, &cfg(), 2900.0, 0.5);
+    let q = sim.quests.iter().find(|q| q.id == 8).unwrap_or_else(|| panic!("quête gardée : {:?} ; {:?}", brain.stats, sim.actions));
+    assert!(q.trained >= 20 && q.trained < q.train_need, "entraînement en cours : {} fabrication(s)", q.trained);
+    assert_eq!(sim.quests_abandoned, 0, "pas abandonnée après 45 min : {:?}", brain.stats);
+    let mut left = 40;
+    while sim.quests_done == 0 && left > 0 {
+        sim.run(&mut brain, &cfg(), 600.0, 0.5);
+        left -= 1;
+    }
+    assert_eq!(sim.quests_done, 1, "rendue après l'entraînement : {:?}", brain.stats);
+    assert_eq!(sim.quests_abandoned, 0);
+}
+
 /// Un marchand vend une pièce meilleure que celle portée : le bot y va (à 7000 unités), l'achète et la porte, une
 /// fois ; trop chère, il n'y va pas.
 #[test]

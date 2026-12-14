@@ -177,7 +177,13 @@ Fabrication : l'objet à rapporter qui ne s'achète pas et ne se récolte pas, m
 récolte, rend la quête faisable s'il existe un PNJ de la catégorie (« Cook », « Alchemist ») et un marchand de
 l'outil. `QuestBoard::needs` sépare les matériaux à acheter et à récolter ; `prep` cumule les étapes (Collection
 Skill si un matériau se récolte, compétence de la fabrication et recette au même PNJ, outil) avec leur coût, refusé
-si le niveau du personnage ou de la compétence ne suffit pas. La course `Buy` achète les matériaux manquants, `Prep`
+si le niveau du personnage ne suffit pas. Recette au-dessus de la compétence (`TRAINING_MAX` = 5 au plus, la
+compétence comptée au niveau 1 tant qu'elle n'est pas apprise) : `craft_now` lui substitue une recette
+d'entraînement de son niveau (`training` : sans titre, matériaux achetés ou récoltés à son niveau de récolte, celle à
+laquelle il manque le moins de matériaux à récolter, puis déjà apprise, puis la moins chère), que préparation,
+récolte et fabrication traitent comme la recette de la quête ; le serveur ne vend la recette visée qu'au bon niveau.
+`QuestView::progress` (expérience de la compétence de fabrication plus celle de la récolte) repousse l'abandon d'une
+quête qui n'avance pas tant qu'elle change. La course `Buy` achète les matériaux manquants, `Prep`
 fait les apprentissages (AGPMEVENTPRODUCT op 0, 2 puis 4 pour la recette), la récolte suit ; quand
 `QuestView::craft` est vrai (tout est réuni), le cerveau envoie `CraftForQuest` toutes les 3 s au plus, hors danger :
 AGPMPRODUCT op 0 { compétence, recette }, comme la fenêtre du client. Une quête remplie se rend au PNJ le plus

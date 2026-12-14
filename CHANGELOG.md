@@ -1,5 +1,19 @@
 # Journal des versions
 
+## Non publié — 2026-12-14 (recettes au-delà du niveau 1)
+
+- **Entraînement de production** : une quête qui demande une recette au-dessus de la compétence du bot (jusqu'au
+  niveau 5) n'est plus écartée. Le bot fabrique d'abord des recettes de son niveau (`QuestBoard::craft_now` et
+  `training` : celle à laquelle il manque le moins de matériaux à récolter, puis déjà apprise, puis la moins chère),
+  avec le même parcours que pour la recette de la quête (apprentissage, recette achetée, récolte, fabrication), puis
+  achète la recette visée quand la compétence l'atteint. Journal : « … s'entraîne : Deer Potion (compétence au niveau
+  2, 185 d'expérience ; recette visée au niveau 3) ».
+- **Abandon des quêtes** : `QuestView::progress` (expérience de la compétence de fabrication et de la récolte) ;
+  tant qu'elle change, une quête n'est pas abandonnée au bout de 45 minutes.
+- Les quêtes dont la recette dépasse le niveau 5 ne sont plus comptées à la portée des bots (3 019 au lieu de 3 026).
+- Simulateur : un monstre réapparu peut de nouveau être récolté.
+- Tests : 91 tests ArchBot (scénario `entrainement_avant_la_recette`, qui échoue sans l'avancée).
+
 ## Non publié — 2026-12-14 (portails enchaînés)
 
 - **Itinéraires à plusieurs portails** : un bot autonome peut prendre jusqu'à trois portails à la suite vers un

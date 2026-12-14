@@ -25,6 +25,7 @@ cible inaccessible, exploration qui s'éloigne puis campe, progression d'expéri
 | Soutien | `compagnon_soigne_et_renforce_son_maitre` (maître à 30 % de PV à 2000 unités : rejoint, soigné, renforcé sans relance tant que l'effet dure, renforcement propre entretenu, aucune incantation interrompue), `renforcement_relance_a_expiration` (effet de 20 s relancé à chaque fin pendant l'exploration ; rien avec `Buffs = 0`), `soutien_des_allies_desactive` | PASS |
 | Réparation | `reparation_puis_retour_a_la_chasse` (équipement usé en chassant : course chez le réparateur, réparation payée, retour sur son terrain et chasse reprise, pas de course chez le marchand), `reparation_pas_de_course_inutile` (équipement encore bon, pas de quoi payer, sac plein, option désactivée) | PASS |
 | Munitions | `archer_rachete_ses_fleches_et_reprend_la_chasse` (archer sans flèche : aucune proie engagée, course chez le marchand, 1000 flèches payées, chasse reprise), `archer_sans_fleche_attaque_fuit` (attaqué sans flèche : fuite vers le marchand, puis achat), `munitions_pas_de_course_inutile` (carquois garni, marchand sans flèches, pas de quoi payer, `AmmoStock = 0`, guerrier) | PASS |
+| Entraînement | `entrainement_avant_la_recette` (recette au-dessus de la compétence : 400 fabrications d'entraînement prévues, la quête gardée au-delà de 45 minutes tant que l'expérience monte, puis fabriquée et rendue ; échoue sans `QuestView::progress`) | PASS |
 | Marchands | `marchand_rachete_les_potions_et_retourne_chasser` (chasse, potions presque épuisées : course à 12 000 unités, potions rachetées, retour sur son terrain et chasse reprise), `marchand_sac_plein_vendu`, `marchand_pas_de_course_inutile` (pas d'argent pour cinq potions, ou option désactivée) | PASS |
 | 7 — Charge (moteur seul) | `cout_de_cent_cerveaux` : 100 cerveaux × 1000 tours, **1,06 µs par pensée** (débogage, monde simulé compris) | PASS |
 
@@ -254,6 +255,17 @@ Portails enchaînés (298 trajets, 944 enchaînements recensés) : 20 bots penda
 sang → Derivel → Laplesia → Old Tent Village, 1700 + 3400 + 2900 pièces taxe comprise), enchaîne les trois trajets en
 quatre secondes et chasse à l'arrivée (Red Eyeball, Deer, Green Mold) ; 545 victoires en tout, 0 erreur. `sim bots`
 16/16 ensuite.
+
+Recettes au-delà du niveau 1 (20 bots ; 3 019 quêtes à la portée des bots, les 7 au-dessus du niveau 5 écartées).
+Essai dirigé : Ozir (humain, niveau 27 puis 34), quête « To Become a Wolf » (Wolf Potion, Alchemy niveau 3) donnée
+en base, Alchemy posée au niveau 2 à 185 d'expérience. Il apprend Collection Skill chez Lariat, achète couteau et
+chaudron chez Mary, la recette d'entraînement Deer Potion chez Exerion, récolte (Raw Meat, Leather, Tooth, Organ),
+fabrique une Deer Potion (Alchemy niveau 3), achète la recette Wolf Potion (1000), récolte ses matériaux, échoue deux
+fois puis fabrique la Wolf Potion et rend la quête à Lariat ; 0 erreur. Deux défauts vus et corrigés en route : la
+quête était abandonnée après 45 minutes de récoltes sans fabrication (l'expérience de récolte compte désormais), et
+la recette d'entraînement restait celle déjà apprise même quand le butin tiré au hasard ne la nourrissait pas (celle
+à laquelle il manque le moins passe d'abord). Au niveau 27, les monstres des matériaux (niveau 34) étaient trop forts
+: la quête, donnée en base, n'aurait pas été proposée. `sim bots` 16/16 ensuite.
 
 Population selon l'heure (20 bots, 14 min, `PopulationByHour` à 100 % jusqu'à 02 h puis vers 0 % à 03 h) : la
 population visée passe de 20 à 19, 18, 17 puis 16 à 02h01, 02h04, 02h07 et 02h10 ; à chaque pas un bot au calme se

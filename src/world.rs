@@ -409,6 +409,9 @@ pub struct QuestView {
     pub harvest_prep: Option<QuestPurchase>,
     /// Objet à rapporter à fabriquer, tout en main (matériaux, compétence, recette, outil) : le fabriquer.
     pub craft: bool,
+    /// Avancée qui ne se voit pas dans les objectifs (expérience de la compétence de production qu'un entraînement fait
+    /// monter avant la recette demandée) : tant qu'elle change, la quête n'est pas abandonnée.
+    pub progress: u64,
 }
 
 /// Achat d'un objet de quête : marchand qui le vend (où l'aborder) et coût prévu, taxe comprise.

@@ -220,7 +220,7 @@ pub struct Brain {
     /// quand, objectifs remplis).
     next_quest: Option<Instant>,
     quest_skip: Vec<(u32, Instant)>,
-    quest_seen: Vec<(u32, Instant, bool)>,
+    quest_seen: Vec<(u32, Instant, bool, u64)>,
     /// Ramassages récents (quête, instant) et quêtes dont le ramassage est laissé de côté (jusqu'à quand).
     gather_tries: Vec<(u32, Instant)>,
     gather_skip: Vec<(u32, Instant)>,
@@ -1442,7 +1442,7 @@ impl Brain {
         self.quest_skip.retain(|(_, until)| now < *until);
         self.gather_skip.retain(|(_, until)| now < *until);
         self.prep_tried.retain(|(_, until)| now < *until);
-        for (id, _, done) in &self.quest_seen {
+        for (id, _, done, _) in &self.quest_seen {
             if *done && !p.quests.iter().any(|q| q.id == *id) {
                 self.stats.quests_done += 1;
             }
@@ -1450,21 +1450,28 @@ impl Brain {
         self.quest_seen.retain(|(id, ..)| p.quests.iter().any(|q| q.id == *id));
         for q in &p.quests {
             match self.quest_seen.iter_mut().find(|(id, ..)| *id == q.id) {
-                Some(e) => e.2 = q.done,
+                Some(e) => {
+                    e.2 = q.done;
+                    // Une avancée hors des objectifs (entraînement) repousse l'abandon.
+                    if e.3 != q.progress {
+                        e.3 = q.progress;
+                        e.1 = now;
+                    }
+                }
                 None => {
                     if self.errand_kind == Errand::TakeQuest(q.id) || self.quest_skip.iter().any(|(id, _)| *id == q.id) {
                         self.stats.quests_taken += 1;
                     }
                     // Prise réussie : le délai posé à la prise ne retient pas sa remise.
                     self.quest_skip.retain(|(id, _)| *id != q.id);
-                    self.quest_seen.push((q.id, now, q.done));
+                    self.quest_seen.push((q.id, now, q.done, q.progress));
                 }
             }
         }
         if !cfg.quests || !matches!(self.mode, Mode::Autonomous) {
             return None;
         }
-        self.quest_seen.iter().find(|(_, since, done)| !done && now.saturating_duration_since(*since) >= QUEST_GIVE_UP).map(|(id, ..)| *id)
+        self.quest_seen.iter().find(|(_, since, done, _)| !done && now.saturating_duration_since(*since) >= QUEST_GIVE_UP).map(|(id, ..)| *id)
     }
 
     /// Récolte d'un cadavre pour une quête en cours (bot autonome, sans cible ni agresseur) : s'en approcher, lancer la récolte,

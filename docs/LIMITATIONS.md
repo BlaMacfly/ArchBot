@@ -21,10 +21,14 @@
   rapporter qui se vend en or chez un marchand (potion, arme, nourriture) est acheté juste avant la remise ; celui qui
   se récolte sur des cadavres (cuir, corne, dent…) est récolté, après l'apprentissage de Collection Skill et l'achat du
   couteau ; celui qui se cuisine ou se distille est fabriqué (compétence, recette et outil achetés, matériaux achetés
-  ou récoltés). 3 026 des 3 235 quêtes de Webzen ; restent hors de portée les objets qu'aucune source ne donne (61)
-  et les flèches et carreaux à prix nul (4) : une suite de quêtes s'arrête à la première de ces étapes. La
-  fabrication vise les recettes de niveau 1 (la compétence monte avec l'usage) ; un échec (30 %) perd les matériaux
-  et le bot les réunit de nouveau. Un membre d'un groupe de bots suit son chef et ne prépare rien pendant le groupe. Le bot récolte au niveau de sa compétence (les objets des niveaux plus hauts viennent avec
+  ou récoltés). 3 019 des 3 235 quêtes de Webzen ; restent hors de portée les objets qu'aucune source ne donne (61),
+  les flèches et carreaux à prix nul (4) et les recettes au-dessus du niveau 5 de compétence (7 quêtes : il y
+  faudrait des milliers de fabrications) : une suite de quêtes s'arrête à la première de ces étapes. Pour une
+  recette au-dessus de sa compétence (jusqu'au niveau 5), le bot s'entraîne : il fabrique des recettes de son niveau
+  (celle à laquelle il manque le moins de matériaux, achetée s'il le faut), dont les produits restent dans son sac
+  comme du butin ; la quête n'est pas abandonnée tant que l'expérience de fabrication ou de récolte monte. Monter au
+  niveau 5 demande environ 140 fabrications réussies, soit des heures de jeu. Un échec (30 %) perd les matériaux et
+  le bot les réunit de nouveau. Un membre d'un groupe de bots suit son chef et ne prépare rien pendant le groupe. Le bot récolte au niveau de sa compétence (les objets des niveaux plus hauts viennent avec
   l'expérience de récolte) et garde les matériaux récoltés en trop comme du butin. Les 51 objets du monde qui donnent ou reprennent des
   quêtes (toutes de niveau 28 ou plus) servent comme les PNJ. Un bot
   avancé recommence les suites à leur début (monstres faibles compris). Il choisit le PNJ le plus proche (à vol d'oiseau) qui en propose une de
@@ -74,7 +78,7 @@
 ## Fonctionnalités futures
 
 - Options tirées, sockets et poids des caractéristiques selon la classe dans la valeur de l'équipement ; marchands et réparation pour les compagnons.
-- Parchemins de retour.
+- Parchemins de retour ; recettes au-dessus du niveau 5 de compétence.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
 - Mesures de charge intégrées (CPU du processus, mémoire) dans `/bot stats`.
