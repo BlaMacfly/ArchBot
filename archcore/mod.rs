@@ -22,6 +22,7 @@
 pub mod actions;
 pub mod bot_parties;
 pub mod chat;
+pub mod claude;
 pub mod gear;
 pub mod grounds;
 pub mod lifecycle;

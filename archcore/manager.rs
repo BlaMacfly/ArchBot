@@ -91,12 +91,15 @@ pub struct Manager {
     portals: Option<portals::PortalNet>,
     /// Quêtes de chasse et PNJ de quête, recensés au premier tour.
     quests: Option<quests::QuestBoard>,
+    /// Pont vers l'API Claude (`ArchBot.Claude.Enable`), si un identifiant d'accès est trouvé.
+    pub claude: Option<super::claude::Bridge>,
 }
 
 impl Manager {
     pub fn new(cfg: BotConfig, pool: Vec<BotRow>) -> Self {
         let target = if cfg.autonomous { cfg.initial_population.min(cfg.max_bots) } else { 0 };
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(1);
+        let claude = super::claude::Bridge::new(&cfg);
         Manager {
             pacer: SpawnPacer::new(Duration::from_millis(cfg.spawn_interval_ms)),
             surplus_since: None,
@@ -115,6 +118,7 @@ impl Manager {
             bot_parties: Default::default(),
             portals: None,
             quests: None,
+            claude,
         }
     }
 
@@ -240,6 +244,9 @@ impl Manager {
         let started = Instant::now();
         let now = started;
         self.tick += 1;
+        if let Some(bridge) = self.claude.as_mut() {
+            bridge.drain(st, self.cfg.chatter, &mut self.metrics);
+        }
         // Bots dont le personnage a disparu du monde (expulsé, remplacé) : oubliés.
         let gone: Vec<u32> = self.bots.keys().copied().filter(|sid| !st.players.get(sid).is_some_and(|p| p.in_game)).collect();
         for sid in gone {

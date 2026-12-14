@@ -8,6 +8,7 @@
 //! teste sans serveur (voir `tests/`).
 //!
 //! ```text
+//!   claude       pont vers l'API Claude : réponses en langage naturel aux chuchotements (ArchBot.Claude.*)
 //!   ai/          cerveau d'un bot : machine à états (Idle, Exploring, Following, Combat, Fleeing,
 //!                Recovering, Looting, Dead, Resurrecting), modes autonome et compagnon
 //!   movement/    navigation : A* sur la grille de segments du terrain, lissage, détection de blocage
@@ -21,6 +22,7 @@
 //! ```
 
 pub mod ai;
+pub mod claude;
 pub mod combat;
 pub mod commands;
 pub mod config;

@@ -1,5 +1,23 @@
 # Journal des versions
 
+## Non publié — 2026-12-14 (pont vers l'API Claude)
+
+- **Réponses en langage naturel** (`ArchBot.Claude.*`, désactivé par défaut) : un chuchotement qui n'est pas une
+  commande part vers l'API Claude (`POST /v1/messages`, en HTTP direct : Rust n'a pas de SDK officiel) ; le bot
+  répond dans la langue du joueur, en une ou deux phrases, selon ce qu'il est (nom, race, classe, niveau), ce qu'il
+  fait et son maître. Modèle `claude-opus-5-5` par défaut, effort `low`, repli côté serveur après un refus
+  (`fallbacks: "default"`), deux nouvelles tentatives sur 429/5xx.
+- Clé : `ArchBot.Claude.ApiKey`, sinon `ANTHROPIC_API_KEY`, sinon `ANTHROPIC_AUTH_TOKEN` ; jamais écrite au journal.
+- Conversation courte par (bot, joueur) (`ArchBot.Claude.History` messages, oubliée après 15 min) ; un message
+  reçu pendant une requête attend la réponse puis part ; `ArchBot.Claude.MaxPerHour` requêtes par heure (120).
+  Échec ou limite atteinte : le bot répond comme avant (aide des commandes).
+- L'appel HTTPS, bloquant, tourne dans une tâche à part (`archcore/claude.rs`) ; la réponse est chuchotée au tour
+  suivant du gestionnaire. `/bot stats` : requêtes, réponses, échecs.
+- Moteur : module `archbot::claude` (prompt, requête, lecture de la réponse, ligne de discussion, mémoire, limite) ;
+  fonctionnalité `claude-http` (par défaut) pour le transport (`ureq`, TLS rustls).
+- `sim bots` : un message libre et deux messages enchaînés (18 points).
+- Tests : 101 tests ArchBot (8 nouveaux sur le pont, 1 sur la configuration).
+
 ## Non publié — 2026-12-14 (parchemins de voyage)
 
 - **Parchemins de voyage** (`ArchBot.TravelScrolls`, activé par défaut) : pour une course à plus de 15 000 unités

@@ -71,7 +71,12 @@ fn direct(ctx: &crate::world::WorldCtx, st: &mut WorldState, m: &mut Manager, fr
         }
         Some(cmd) => apply_command(st, m, from, bsid, &cmd),
         None => {
-            if m.cfg.chatter {
+            // Pont Claude (`ArchBot.Claude.*`) : réponse en langage naturel ; sinon, l'aide des commandes.
+            let asked = match (super::claude::persona(st, m, from, bsid), m.claude.as_mut()) {
+                (Some((cid, persona)), Some(bridge)) => bridge.ask(bsid, from, cid, &persona, text, &mut m.metrics),
+                _ => false,
+            };
+            if !asked && m.cfg.chatter {
                 whisper(st, bsid, from, HELP);
             }
         }

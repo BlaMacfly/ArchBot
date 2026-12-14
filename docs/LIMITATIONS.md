@@ -73,7 +73,12 @@
   serveur évolue.
 - **Baisse de population** : les bots en trop partent au calme d'abord ; un bot sans cesse en combat peut
   rester jusqu'à 30 s de plus.
-- Les bots parlent français (réponses aux ordres) ; pas de localisation.
+- Les bots parlent français (réponses aux ordres) ; pas de localisation. Avec le pont Claude, leurs réponses libres
+  suivent la langue du joueur.
+- Pont Claude : chaque réponse est une requête payante, envoyée à Anthropic avec le texte du joueur ; elle n'arrive
+  qu'après quelques secondes (réflexion du modèle). Le bot ne voit que son état résumé (pas la carte, les quêtes ni
+  l'inventaire) et peut se tromper sur le jeu. Essayé contre une fausse API locale seulement (aucune clé sur le
+  poste de test) : jamais contre l'API réelle.
 
 ## Fonctionnalités futures
 
@@ -81,5 +86,5 @@
 - Recettes au-dessus du niveau 5 de compétence ; parchemins de destination fixe (« Tullan Passport »…), absents des
   boutiques et du butin.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.
-- Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
+- Ordres compris en langage naturel (le pont Claude ne fait que répondre ; les ordres restent des mots exacts).
 - Mesures de charge intégrées (CPU du processus, mémoire) dans `/bot stats`.

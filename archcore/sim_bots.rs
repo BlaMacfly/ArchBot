@@ -5,7 +5,7 @@
 //!   1. création et visibilité   /bot spawn n, /bot list, les bots amenés devant le MJ (/move "nom") : AGPMCHARACTER op 0
 //!   2. déplacement              AGPMOPTIMIZEDCHARMOVE (0x40) d'un bot en vue avec une destination
 //!   3. compagnon                /bot hire <nom> : réponse et invitation de groupe du bot, groupe formé, suivi du MJ qui
-//!                               s'éloigne (0x40 du bot vers lui), « stay » chuchoté (réponse), « status », « come »
+//!                               s'éloigne (0x40 du bot vers lui), « stay » chuchoté (réponse), « status », messages libres, « come »
 //!   4. combat                   le MJ attaque un monstre au point de chasse : le compagnon (défensif) frappe la même
 //!                               cible (0x41 du bot) ; « aggressive » puis le bot engage de lui-même
 //!   5. métriques                /bot stats
@@ -309,6 +309,25 @@ pub async fn run(user: &str, pass: &str, char_name: &str, args: &[String]) -> an
                 Err(e) => report.note(&format!("ordre chuchoté « {order} »"), Verdict::Fail, e.to_string()),
             }
         }
+        // Message libre : réponse de l'API Claude si le pont est actif, sinon l'aide des commandes.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        w.world.send(ch, whisper(ch, me, &companion, "Salut ! Tu chasses quoi par ici ?")).await?;
+        match wait(&mut w, &mut obs, |q| is_whisper_from(q, &companion), 30_000, "message libre").await {
+            Ok(r) => report.note("message libre chuchoté (réponse)", Verdict::Pass, text(&r)),
+            Err(e) => report.note("message libre chuchoté (réponse)", Verdict::Fail, e.to_string()),
+        }
+        // Deux messages coup sur coup : le second attend la réponse au premier (une réponse chacun).
+        w.world.send(ch, whisper(ch, me, &companion, "Tu as besoin d'aide ?")).await?;
+        w.world.send(ch, whisper(ch, me, &companion, "Je peux venir avec toi ?")).await?;
+        let mut replies = Vec::new();
+        for _ in 0..2 {
+            match wait(&mut w, &mut obs, |q| is_whisper_from(q, &companion), 60_000, "messages enchaînés").await {
+                Ok(r) => replies.push(text(&r)),
+                Err(_) => break,
+            }
+        }
+        let verdict = if replies.len() == 2 { Verdict::Pass } else { Verdict::Fail };
+        report.note("deux messages enchaînés (deux réponses)", verdict, replies.join(" | "));
         chat(&mut w, "/bot come").await?;
         match wait(&mut w, &mut obs, |q| is_whisper_from(q, &companion) && text(q).contains("arrive"), 5000, "come").await {
             Ok(r) => report.note("ordre « /bot come »", Verdict::Pass, text(&r)),

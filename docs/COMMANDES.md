@@ -24,7 +24,8 @@ en message système.
 
 Les mêmes ordres se donnent par chuchotement (`/w NomDuBot stay`), auquel le bot répond, ou à tous vos
 compagnons du groupe par `/p stay`. Un chuchotement « hire » engage le bot, « leave » le libère ; tout
-autre texte reçoit l'aide. Seul le maître d'un compagnon peut lui donner des ordres.
+autre texte reçoit l'aide, ou, avec `ArchBot.Claude.Enable = 1` et une clé, une réponse en langage naturel de
+l'API Claude (le bot se présente selon sa race, sa classe, son niveau et ce qu'il fait). Seul le maître d'un compagnon peut lui donner des ordres.
 
 ## Maîtres du jeu (`ArchBot.CommandLevel`, 2 par défaut)
 

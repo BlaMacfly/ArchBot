@@ -347,6 +347,56 @@ ArchBot.FollowDistance = 300
 
 ArchBot.Chatter = 1
 
+#    ArchBot.Claude.Enable
+#        1 : un bot répond par l'API Claude (Anthropic) quand un joueur lui
+#        chuchote autre chose qu'une commande. Requiert une clé ; chaque
+#        réponse est une requête payante. Sinon, l'aide des commandes.
+#        Défaut : 0
+
+ArchBot.Claude.Enable = 0
+
+#    ArchBot.Claude.ApiKey
+#        Clé d'API. Vide : variable d'environnement ANTHROPIC_API_KEY, puis
+#        ANTHROPIC_AUTH_TOKEN. Ne publiez jamais un fichier qui la contient.
+#        Défaut : ""
+
+ArchBot.Claude.ApiKey = ""
+
+#    ArchBot.Claude.Model
+#        Modèle (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5…).
+#        Défaut : "claude-opus-5-5"
+
+ArchBot.Claude.Model = "claude-opus-5-5"
+
+#    ArchBot.Claude.Effort
+#        Effort du modèle : low, medium, high, xhigh, max, ou vide (celui du
+#        modèle). Défaut : low
+
+ArchBot.Claude.Effort = "low"
+
+#    ArchBot.Claude.MaxTokens
+#        Jetons de sortie au plus par réponse, réflexion comprise (256 à 16000).
+#        Défaut : 2048
+
+ArchBot.Claude.MaxTokens = 2048
+
+#    ArchBot.Claude.MaxPerHour
+#        Requêtes par heure glissante, tous bots confondus (0 : sans limite).
+#        Au-delà, l'aide des commandes. Défaut : 120
+
+ArchBot.Claude.MaxPerHour = 120
+
+#    ArchBot.Claude.History
+#        Messages gardés par conversation (bot, joueur), 1 à 50 ; une
+#        conversation est oubliée après 15 minutes de silence. Défaut : 10
+
+ArchBot.Claude.History = 10
+
+#    ArchBot.Claude.BaseUrl
+#        Adresse de l'API (mandataire, essai local). Défaut : "https://api.anthropic.com"
+
+ArchBot.Claude.BaseUrl = "https://api.anthropic.com"
+
 ###############################################################################
 # 4. PERFORMANCES
 #

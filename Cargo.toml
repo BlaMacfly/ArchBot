@@ -18,8 +18,16 @@ exclude = ["archcore/", "docs/", "scripts/", "config/", "_ref/"]
 name = "archbot"
 path = "src/lib.rs"
 
+[features]
+# `claude-http` : transport HTTPS du pont vers l'API Claude (`ArchBot.Claude.*`). Sans lui, le pont reste
+# inerte (les requêtes échouent) mais tout le reste se compile et se teste.
+default = ["claude-http"]
+claude-http = ["dep:ureq"]
+
 [dependencies]
 # Même version que l'espace de travail ArchCore, pour ne pas dupliquer la crate.
 rand = "0.8"
+serde_json = "1"
+ureq = { version = "2", optional = true }
 
 [dev-dependencies]

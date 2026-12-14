@@ -61,6 +61,14 @@ signalée ; tout est écrit dans le journal du serveur. Chaque clé est lue par 
 | `ArchBot.PopulationByHour` | vide | 24 × 0–300 | Population selon l'heure locale du serveur : 24 pourcentages (0 h à 23 h) de la population de référence (`InitialPopulation`, ou `/bot population n`), la cible glissant d'une heure à la suivante ; vide : population constante |
 | `ArchBot.FollowDistance` | 300 | 100–3000 | Distance de suivi par défaut d'un compagnon |
 | `ArchBot.Chatter` | 1 | 0/1 | Les bots répondent aux ordres et aux chuchotements |
+| `ArchBot.Claude.Enable` | 0 | 0/1 | Un chuchotement qui n'est pas une commande reçoit une réponse de l'API Claude (requête payante) ; sinon l'aide |
+| `ArchBot.Claude.ApiKey` | vide | texte | Clé d'API ; vide : `ANTHROPIC_API_KEY`, puis `ANTHROPIC_AUTH_TOKEN` (jeton). Jamais écrite au journal ; ne pas publier un fichier qui la contient |
+| `ArchBot.Claude.Model` | `claude-opus-5-5` | texte | Modèle (`claude-sonnet-5-5`, `claude-haiku-5-5`… pour moins cher) |
+| `ArchBot.Claude.Effort` | `low` | low…max, vide | Effort du modèle (vide : le sien) |
+| `ArchBot.Claude.MaxTokens` | 2048 | 256–16000 | Jetons de sortie par réponse, réflexion comprise |
+| `ArchBot.Claude.MaxPerHour` | 120 | 0–100000 | Requêtes par heure glissante, tous bots confondus (0 : sans limite) ; au-delà, l'aide |
+| `ArchBot.Claude.History` | 10 | 1–50 | Messages gardés par conversation (bot, joueur), oubliée après 15 min de silence |
+| `ArchBot.Claude.BaseUrl` | `https://api.anthropic.com` | URL | Adresse de l'API (mandataire, essai local) |
 | `ArchBot.Debug` | 0 | 0/1 | Chaque action dans le journal (`ARCHCORE_TRACE=1` pour le niveau DEBUG), rapport de métriques tous les 20 tours |
 
 ## Exemples

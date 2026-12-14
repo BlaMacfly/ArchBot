@@ -44,6 +44,10 @@ pub struct Metrics {
     pub bot_parties_formed: u64,
     pub bot_parties_ended: u64,
     pub exp_gained: u64,
+    /// Pont Claude : requêtes envoyées, réponses chuchotées, échecs.
+    pub chat_requests: u64,
+    pub chat_replies: u64,
+    pub chat_errors: u64,
 }
 
 impl Metrics {
@@ -107,6 +111,9 @@ impl Metrics {
             "Entrées {}, sorties {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, trajets en portail {}, passages chez le marchand {}, réparations {}, quêtes prises {}, rendues {} et abandonnées {}, soins d'allié {}, renforcements {}, groupes de bots formés {} et dissous {}, pensées {}, erreurs {}",
             self.spawned, self.despawned, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.portal_trips, self.shop_visits, self.repairs, self.quests_taken, self.quests_done, self.quests_abandoned, self.ally_heals, self.buffs, self.bot_parties_formed, self.bot_parties_ended, self.thoughts, self.errors
         ));
+        if self.chat_requests > 0 {
+            lines.push(format!("API Claude : requêtes {}, réponses {}, échecs {}", self.chat_requests, self.chat_replies, self.chat_errors));
+        }
         lines.join("\n")
     }
 }

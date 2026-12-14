@@ -34,7 +34,8 @@ cible inaccessible, exploration qui s'éloigne puis campe, progression d'expéri
 
 Serveur ArchCore (branche `archbot`, release) sur les bases `archcore_test_*` complètes (12 802 points
 d'apparition), `ARCHCORE_CONF_DIR=config_test`, compte MJ `gmtest`. Commande :
-`archcore sim bots gmtest gmtest GmTest 3`. **Résultat : 16 PASS, 0 FAIL, 0 BLOCKED, 0 NOT RUN.**
+`archcore sim bots gmtest gmtest GmTest 3`. **Résultat : 16 PASS, 0 FAIL, 0 BLOCKED, 0 NOT RUN** (18 points
+depuis le pont Claude : un message libre et deux messages enchaînés, chacun suivi d'une réponse).
 
 | Test de la mission | Vérification | Résultat |
 |---|---|---|
@@ -256,6 +257,14 @@ Portails enchaînés (298 trajets, 944 enchaînements recensés) : 20 bots penda
 sang → Derivel → Laplesia → Old Tent Village, 1700 + 3400 + 2900 pièces taxe comprise), enchaîne les trois trajets en
 quatre secondes et chasse à l'arrivée (Red Eyeball, Deer, Green Mold) ; 545 victoires en tout, 0 erreur. `sim bots`
 16/16 ensuite.
+
+Pont Claude (14 décembre 2026, aucune clé sur le poste : fausse API locale sur 127.0.0.1, `ArchBot.Claude.BaseUrl`).
+`sim bots` 18/18 : le compagnon Geidrond (chevalier humain, niveau 6) chuchote la réponse de la fausse API au
+message libre ; la requête reçue porte `x-api-key`, `anthropic-version: 2026-10-21`, la bêta de repli,
+`claude-opus-5-5`, `max_tokens` 2048, effort `low`, `fallbacks: "default"` et le prompt « Tu es Geidrond, chevalier
+humain de niveau 6… ». Deux messages enchaînés : deux requêtes de 3 puis 5 messages (joueur, bot, joueur…), le second
+parti après la réponse au premier. API injoignable : deux nouvelles tentatives, « réseau : … » au journal, puis l'aide
+des commandes chuchotée (18/18). Pont désactivé (configuration de test d'origine) : 18/18, 0 erreur.
 
 Parchemins de voyage (20 bots, 10 min) : 12 parchemins lus par 8 bots (Passport pour aller au village, Roundtrip
 Passport quand le bot chassait là), 5 retours au terrain par l'aller-retour (Huzym, Hiazuthhod, Thaepeim) ; Thaepeim

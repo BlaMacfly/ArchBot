@@ -114,6 +114,20 @@ pub struct BotConfig {
     pub follow_distance: f64,
     /// `ArchBot.Chatter` : les bots répondent aux commandes par des messages.
     pub chatter: bool,
+    /// `ArchBot.Claude.Enable` : un bot répond par l'API Claude aux chuchotements qui ne sont pas des commandes.
+    pub claude: bool,
+    /// `ArchBot.Claude.ApiKey` : clé d'API ; vide : variables `ANTHROPIC_API_KEY` puis `ANTHROPIC_AUTH_TOKEN`.
+    pub claude_api_key: SecretText,
+    /// `ArchBot.Claude.Model`, `ArchBot.Claude.Effort`, `ArchBot.Claude.MaxTokens` : réglages de la requête.
+    pub claude_model: String,
+    pub claude_effort: String,
+    pub claude_max_tokens: u32,
+    /// `ArchBot.Claude.MaxPerHour` : requêtes par heure glissante, tous bots confondus (0 : sans limite).
+    pub claude_max_per_hour: u32,
+    /// `ArchBot.Claude.History` : messages gardés par conversation (bot, joueur).
+    pub claude_history: usize,
+    /// `ArchBot.Claude.BaseUrl` : adresse de l'API (mandataire ou essai local).
+    pub claude_base_url: String,
     /// `ArchBot.Debug` : traces détaillées.
     pub debug: bool,
 }
@@ -175,6 +189,14 @@ impl Default for BotConfig {
             population_by_hour: None,
             follow_distance: 300.0,
             chatter: true,
+            claude: false,
+            claude_api_key: SecretText::default(),
+            claude_model: crate::claude::DEFAULT_MODEL.into(),
+            claude_effort: "low".into(),
+            claude_max_tokens: 2048,
+            claude_max_per_hour: 120,
+            claude_history: 10,
+            claude_base_url: crate::claude::API_URL.into(),
             debug: false,
         }
     }
@@ -235,8 +257,26 @@ pub const KEYS: &[&str] = &[
     "ArchBot.PopulationByHour",
     "ArchBot.FollowDistance",
     "ArchBot.Chatter",
+    "ArchBot.Claude.Enable",
+    "ArchBot.Claude.ApiKey",
+    "ArchBot.Claude.Model",
+    "ArchBot.Claude.Effort",
+    "ArchBot.Claude.MaxTokens",
+    "ArchBot.Claude.MaxPerHour",
+    "ArchBot.Claude.History",
+    "ArchBot.Claude.BaseUrl",
     "ArchBot.Debug",
 ];
+
+/// Texte secret (clé d'API) : son `Debug` ne le montre pas.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct SecretText(pub String);
+
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_empty() { "\"\"" } else { "\"***\"" })
+    }
+}
 
 /// Résultat de la lecture : la configuration, les avertissements (valeurs remplacées ou bornées) et les clés
 /// `ArchBot.*` inconnues.
@@ -291,6 +331,16 @@ impl Reader<'_> {
 
     fn text(&self, key: &str, default: &str) -> String {
         self.raw(key).map(str::to_string).unwrap_or_else(|| default.to_string())
+    }
+
+    /// Effort de l'API Claude : vide, low, medium, high, xhigh ou max.
+    fn effort(&mut self, key: &str, default: &str) -> String {
+        let v = self.text(key, default).trim().to_ascii_lowercase();
+        if crate::claude::EFFORTS.contains(&v.as_str()) {
+            return v;
+        }
+        self.warnings.push(format!("{key} = {v} inconnu (low, medium, high, xhigh, max ou vide), ramené à {default}"));
+        default.to_string()
     }
 
     /// Horaire de population : vide, ou exactement 24 pourcentages de 0 à 300 séparés par des virgules.
@@ -398,6 +448,14 @@ impl BotConfig {
             population_by_hour: r.schedule("ArchBot.PopulationByHour"),
             follow_distance: r.bounded("ArchBot.FollowDistance", d.follow_distance, 100.0, 3000.0),
             chatter: r.flag("ArchBot.Chatter", d.chatter),
+            claude: r.flag("ArchBot.Claude.Enable", d.claude),
+            claude_api_key: SecretText(r.text("ArchBot.Claude.ApiKey", "").trim().to_string()),
+            claude_model: Some(r.text("ArchBot.Claude.Model", &d.claude_model).trim().to_string()).filter(|m| !m.is_empty()).unwrap_or(d.claude_model.clone()),
+            claude_effort: r.effort("ArchBot.Claude.Effort", &d.claude_effort),
+            claude_max_tokens: r.bounded("ArchBot.Claude.MaxTokens", d.claude_max_tokens, 256, 16_000),
+            claude_max_per_hour: r.bounded("ArchBot.Claude.MaxPerHour", d.claude_max_per_hour, 0, 100_000),
+            claude_history: r.bounded("ArchBot.Claude.History", d.claude_history, 1, 50),
+            claude_base_url: Some(r.text("ArchBot.Claude.BaseUrl", &d.claude_base_url).trim().to_string()).filter(|u| !u.is_empty()).unwrap_or(d.claude_base_url.clone()),
             debug: r.flag("ArchBot.Debug", d.debug),
         };
         let unknown = pairs.iter().map(|(k, _)| k.clone()).filter(|k| k.starts_with("ArchBot.") && !KEYS.contains(&k.as_str())).collect();
@@ -432,6 +490,9 @@ impl BotConfig {
         if self.population_by_hour.is_some() {
             s.push_str(", population selon l'heure");
         }
+        if self.claude {
+            s.push_str(&format!(", réponses par l'API Claude ({})", self.claude_model));
+        }
         s
     }
 }
@@ -456,6 +517,24 @@ pub fn parse_conf(text: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reglages_du_pont_claude() {
+        let d = BotConfig::default();
+        assert!(!d.claude && d.claude_model == "claude-opus-5-5" && d.claude_effort == "low" && d.claude_max_per_hour == 120);
+        let p = BotConfig::from_conf_text(
+            "ArchBot.Claude.Enable = 1\nArchBot.Claude.ApiKey = \"sk-test\"\nArchBot.Claude.Model = claude-haiku-5-5\n\
+             ArchBot.Claude.Effort = ENORME\nArchBot.Claude.MaxTokens = 10\nArchBot.Claude.History = 4\nArchBot.Claude.BaseUrl = \"\"\n",
+        );
+        let c = &p.config;
+        assert!(c.claude && c.claude_api_key.0 == "sk-test" && c.claude_model == "claude-haiku-5-5");
+        assert_eq!((c.claude_effort.as_str(), c.claude_max_tokens, c.claude_history), ("low", 256, 4));
+        assert_eq!(c.claude_base_url, "https://api.anthropic.com");
+        assert!(p.unknown.is_empty(), "{:?}", p.unknown);
+        assert_eq!(p.warnings.len(), 2, "{:?}", p.warnings);
+        assert!(!format!("{c:?}").contains("sk-test"));
+        assert!(c.summary().contains("API Claude (claude-haiku-5-5)"));
+    }
 
     #[test]
     fn defauts_et_lecture() {

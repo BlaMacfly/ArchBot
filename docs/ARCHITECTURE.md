@@ -264,9 +264,13 @@ d'ancrage, compteurs). Au démarrage, la réserve est relue et les bots reprenne
 
 ## Extensions prévues par l'architecture
 
-- Commandes conversationnelles : `commands::parse` est le seul point d'entrée du texte ; une couche de
-  compréhension (locale ou distante) peut produire des `Command` sans toucher au cerveau. Les bots ne
-  dépendent d'aucune API d'IA externe.
+- Pont vers l'API Claude (`archbot::claude`, `archcore/claude.rs`, désactivé par défaut) : un chuchotement
+  que `commands::parse` ne reconnaît pas part vers `POST /v1/messages` avec un prompt système tiré du bot (nom,
+  race, classe, niveau, état, maître) et la conversation courte (bot, joueur). L'appel HTTPS bloquant tourne dans
+  `spawn_blocking` ; la réponse revient par un canal et `Manager::tick` la chuchote. Le moteur garde tout ce qui se
+  décide (prompt, corps, lecture, ligne de 400 octets, mémoire, limite horaire) et se teste sans réseau ; le
+  transport est derrière la fonctionnalité `claude-http`. Le pont ne produit que du texte, jamais d'ordre : le
+  cerveau n'en dépend pas.
 - Nouveaux comportements : un état ou une priorité de plus dans `Brain::think`, une action de plus dans
   `Action` et son exécution dans `archcore/actions.rs`.
 - Autre hôte : tout ce que le moteur demande est dans `world::Perception` / `Terrain` ; un autre serveur
