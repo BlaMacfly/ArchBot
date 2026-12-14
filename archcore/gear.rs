@@ -1,8 +1,9 @@
 //! Achat d'équipement : marchands qui vendent en or des pièces d'équipement, choix des pièces meilleures que celles
 //! portées, et passage en boutique.
 //!
-//! Une pièce est meilleure si son niveau d'objet dépasse celui de tout ce qu'elle ôterait (l'occupant de sa partie, et
-//! l'autre main pour une arme à deux mains), et le personnage doit pouvoir la porter (niveau, race, classe, sexe). Le
+//! Une pièce est meilleure si elle vaut plus que tout ce qu'elle ôterait (l'occupant de sa partie, et l'autre main pour
+//! une arme à deux mains), d'après ses caractéristiques (`archbot::gear`), et le personnage doit pouvoir la porter
+//! (niveau, race, classe, sexe). Le
 //! passage rejoue les paquets du client (AgcmEventNPCTrade, 0x32 : ouverture, achat, fermeture) ; prix, taxe, portée du
 //! PNJ et place dans le sac restent ceux de `npc_trade.rs`. Les pièces achetées sont portées par `EquipUpgrades`.
 
@@ -12,6 +13,7 @@ use crate::info;
 use crate::world::npc_trade::{self, trade_op};
 use crate::world::npcs::event_function;
 use crate::world::{equipment, Player, World, WorldCtx, WorldState};
+use archbot::gear::ItemStats;
 use archbot::world::{GearOffer, Pos};
 use archcore_net::schema::{self, mini};
 use archcore_net::{build_mini, Fields};
@@ -43,24 +45,49 @@ fn piece(e: &crate::world::items::EquipData) -> bool {
     e.kind != equipment::KIND_MOUNT && e.part != equipment::part::RIDE && e.part != equipment::part::LANCER
 }
 
-/// Niveau d'objet le plus haut de ce que porter `e` ôterait (rien : `None`).
-pub fn replaced_level(ctx: &WorldCtx, p: &Player, e: &crate::world::items::EquipData) -> Option<i64> {
+/// Caractéristiques de base d'une pièce, pour `archbot::gear`.
+pub fn stats(e: &crate::world::items::EquipData) -> ItemStats {
+    let elem = e.spirit_damage.iter().fold((0, 0), |a, d| (a.0 + d.0, a.1 + d.1));
+    ItemStats {
+        level: e.level,
+        weapon: e.kind == equipment::KIND_WEAPON,
+        damage: (e.min_damage, e.max_damage.max(e.min_damage)),
+        extra_damage: (elem.0 + e.heroic_min, elem.1 + e.heroic_max.max(e.heroic_min)),
+        atk_speed: e.atk_speed,
+        defense: e.defense,
+        elem_defense: e.spirit_defense.iter().sum(),
+        heroic_defense: e.heroic_def,
+        hp: e.hp,
+        ar: e.ar,
+        pdr: e.pdr,
+        block: e.block_rate,
+        stat_bonus: e.stat_bonus.iter().sum(),
+    }
+}
+
+/// Caractéristiques de ce que porter `e` ôterait (vide : la partie est libre).
+pub fn replaced(ctx: &WorldCtx, p: &Player, e: &crate::world::items::EquipData) -> Vec<ItemStats> {
     let at = equipment::target_part(&p.inventory, e);
     equipment::displaced(&p.inventory, &ctx.catalog, e, at)
         .iter()
         .filter_map(|part| p.inventory.equipment.get(part))
-        .filter_map(|w| ctx.catalog.get(w.tid).and_then(|d| d.equip.as_ref()).map(|w| w.level))
-        .max()
+        .filter_map(|w| ctx.catalog.get(w.tid).and_then(|d| d.equip.as_ref()).map(stats))
+        .collect()
 }
 
-/// `e` est permise au personnage et meilleure que ce qu'elle ôterait.
+/// `e` est permise au personnage et vaut mieux que ce qu'elle ôterait.
 pub fn upgrade(ctx: &WorldCtx, p: &Player, e: &crate::world::items::EquipData) -> bool {
     let f = &p.factors;
-    piece(e) && equipment::check(e, f.status[7] as i64, f.ftype[0] as i64, f.ftype[2] as i64, f.ftype[1] as i64).is_ok() && replaced_level(ctx, p, e).is_none_or(|w| e.level > w)
+    piece(e) && equipment::check(e, f.status[7] as i64, f.ftype[0] as i64, f.ftype[2] as i64, f.ftype[1] as i64).is_ok() && archbot::gear::better(&stats(e), &replaced(ctx, p, e))
 }
 
-/// Pièces à acheter parmi `items` avec `budget` : par partie, la meilleure (niveau d'objet le plus haut, puis la moins
-/// chère), les plus grands progrès d'abord, `MAX_PIECES` au plus ; ni une partie pour laquelle le sac a déjà mieux, ni
+/// Gain de valeur de `e` sur ce qu'elle ôterait.
+pub fn gain(ctx: &WorldCtx, p: &Player, e: &crate::world::items::EquipData) -> f64 {
+    archbot::gear::gain(&stats(e), &replaced(ctx, p, e))
+}
+
+/// Pièces à acheter parmi `items` avec `budget` : les plus grands gains de valeur d'abord (puis niveau d'objet le plus
+/// haut, puis la moins chère), `MAX_PIECES` au plus ; ni une partie pour laquelle le sac a déjà mieux, ni
 /// deux pièces qui se gênent (mêmes mains). Rend (TID, prix unitaire).
 pub fn choose(ctx: &WorldCtx, p: &Player, items: &[u32], budget: f64) -> Vec<(u32, i64)> {
     // Parties déjà servies par une pièce du sac (portée au prochain `EquipUpgrades`).
@@ -77,16 +104,16 @@ pub fn choose(ctx: &WorldCtx, p: &Player, items: &[u32], budget: f64) -> Vec<(u3
             v
         })
         .collect();
-    let mut cands: Vec<(i64, i64, u32, i64, &crate::world::items::EquipData)> = items
+    let mut cands: Vec<(f64, i64, u32, i64, &crate::world::items::EquipData)> = items
         .iter()
         .filter_map(|&tid| {
             let e = ctx.catalog.get(tid)?.equip.as_ref()?;
             let price = gold_price(ctx, tid)?;
-            upgrade(ctx, p, e).then(|| (e.level - replaced_level(ctx, p, e).unwrap_or(-1), e.level, tid, price, e))
+            upgrade(ctx, p, e).then(|| (gain(ctx, p, e), e.level, tid, price, e))
         })
         .collect();
     // Plus grand progrès, puis niveau le plus haut, puis le moins cher.
-    cands.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.3.cmp(&b.3)));
+    cands.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)).then(a.3.cmp(&b.3)));
     let mut left = budget;
     let mut out = Vec::new();
     for (_, _, tid, price, e) in cands {

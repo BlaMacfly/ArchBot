@@ -40,7 +40,7 @@ signalée ; tout est écrit dans le journal du serveur. Chaque clé est lue par 
 | `ArchBot.BotParties` | 1 | 0, 1 | Des bots autonomes proches et de niveaux voisins forment des groupes : le chef chasse, les autres le suivent et l'aident |
 | `ArchBot.BotPartySize` | 3 | 2 à 5 | Membres d'un groupe de bots au plus |
 | `ArchBot.BotPartyMinutes` | 30 | 5 à 240 | Durée d'un groupe de bots ; un bot sorti d'un groupe reste seul aussi longtemps |
-| `ArchBot.BuyGear` | 1 | 0, 1 | Un bot autonome achète chez les marchands d'armes et d'armures les pièces d'un niveau d'objet supérieur aux siennes (deux au plus par passage, la moitié de sa bourse au plus, un passage par quart d'heure) |
+| `ArchBot.BuyGear` | 1 | 0, 1 | Un bot autonome achète chez les marchands d'armes et d'armures les pièces qui valent mieux que les siennes, d'après leurs caractéristiques (deux au plus par passage, la moitié de sa bourse au plus, un passage par quart d'heure) |
 | `ArchBot.Repairs` | 1 | 0, 1 | Un bot autonome à l'équipement porté usé va le faire réparer (forgeron, éleveur) |
 | `ArchBot.RepairBelowPercent` | 20 | 1–90 | Durabilité restante (pour cent) d'un objet porté sous laquelle il y va (le client avertit sous 21 %) |
 | `ArchBot.HealAllies` | 1 | 0, 1 | Soigner les membres de son groupe et le maître d'un compagnon (et leur donner ses renforcements avec `Buffs`) |

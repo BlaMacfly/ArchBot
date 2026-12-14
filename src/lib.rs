@@ -25,6 +25,7 @@ pub mod combat;
 pub mod commands;
 pub mod config;
 pub mod diagnostics;
+pub mod gear;
 pub mod movement;
 pub mod party;
 pub mod population;

@@ -129,8 +129,8 @@ pub fn accept_party_invitation(ctx: &crate::world::WorldCtx, st: &mut WorldState
     Ok(())
 }
 
-/// Porte les meilleurs objets portables de l'inventaire : pour chaque partie du corps, un objet de niveau
-/// d'objet supérieur à celui porté (ou rien de porté), permis au personnage (niveau, race, classe, sexe) ; les
+/// Porte les meilleurs objets portables de l'inventaire : pour chaque partie du corps, l'objet qui vaut le plus au-delà
+/// de ce qu'il ôterait (caractéristiques, `archbot::gear`), permis au personnage (niveau, race, classe, sexe) ; les
 /// montures sont laissées de côté. Trois changements au plus par appel.
 pub async fn equip_upgrades(world: &World, st: &mut WorldState, sid: u32) -> anyhow::Result<()> {
     let ctx = &world.ctx;
@@ -140,7 +140,7 @@ pub async fn equip_upgrades(world: &World, st: &mut WorldState, sid: u32) -> any
     }
     let f = &p.factors;
     let (level, race, class, gender) = (f.status[7] as i64, f.ftype[0] as i64, f.ftype[2] as i64, f.ftype[1] as i64);
-    let mut candidates: Vec<(u32, i64, i64)> = Vec::new();
+    let mut candidates: Vec<(u32, i64, f64, i64)> = Vec::new();
     for it in p.inventory.items.values() {
         let Some(e) = ctx.catalog.get(it.tid).and_then(|d| d.equip.as_ref()) else { continue };
         if e.kind == equipment::KIND_MOUNT || e.part == equipment::part::RIDE || e.part == equipment::part::LANCER {
@@ -152,19 +152,20 @@ pub async fn equip_upgrades(world: &World, st: &mut WorldState, sid: u32) -> any
         let at = equipment::target_part(&p.inventory, e);
         // Comparé à tout ce qu'il ôterait : l'occupant de la partie, et l'autre main pour une arme à deux mains (sans
         // quoi un arc et une arbalète du même niveau se remplacent sans fin, chacun laissant l'autre main vide).
-        if super::gear::replaced_level(ctx, p, e).is_none_or(|w| e.level > w) {
-            candidates.push((it.iid, at, e.level));
+        let (new, old) = (super::gear::stats(e), super::gear::replaced(ctx, p, e));
+        if archbot::gear::better(&new, &old) {
+            candidates.push((it.iid, at, archbot::gear::gain(&new, &old), e.level));
         }
     }
     // Le meilleur par partie, les parties les plus utiles d'abord.
-    candidates.sort_by(|a, b| a.1.cmp(&b.1).then(b.2.cmp(&a.2)));
+    candidates.sort_by(|a, b| a.1.cmp(&b.1).then(b.2.total_cmp(&a.2)).then(b.3.cmp(&a.3)));
     candidates.dedup_by(|a, b| a.1 == b.1);
     let name = p.ch.name.clone();
     let mut changed = 0;
-    for (iid, at, lvl) in candidates.into_iter().take(3) {
+    for (iid, at, gain, lvl) in candidates.into_iter().take(3) {
         if equipment::equip(ctx, st, sid, iid, true).await? {
             changed += 1;
-            info!("[archbot] {name} s'équipe (partie {at}, niveau d'objet {lvl})");
+            info!("[archbot] {name} s'équipe (partie {at}, niveau d'objet {lvl}, valeur +{gain:.1})");
         }
     }
     let _ = changed;

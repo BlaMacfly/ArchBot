@@ -189,10 +189,14 @@ plus et que le bot peut boire, pour 60 % de son argent au plus.
 
 **Équipement** (`ArchBot.BuyGear`, `archcore/gear.rs`). L'adaptateur recense au premier tour les PNJ dont la boutique
 vend en or des pièces d'équipement (ni montures ni armes montées). Une pièce est meilleure si le personnage peut la
-porter et que son niveau d'objet dépasse celui de tout ce qu'elle ôterait (l'occupant de sa partie, l'autre main pour
-une arme à deux mains). Pour chaque bot autonome, refait chaque minute : le marchand le plus proche qui en vend une
+porter et qu'elle vaut plus que tout ce qu'elle ôterait (l'occupant de sa partie, l'autre main pour une arme à deux
+mains) : `archbot::gear::better` additionne dégâts moyens par seconde (la vitesse d'attaque compte les coups par
+minute), défenses physique et héroïque, moitié des défenses élémentaires, esquive, blocage, un cinquième des PV et de
+la précision, trois points par caractéristique en plus ; à valeur égale, le niveau d'objet départage (bijoux sans
+caractéristique de base). La même règle sert à porter le butin (`EquipUpgrades`) et à ne pas vendre une pièce
+meilleure. Pour chaque bot autonome, refait chaque minute : le marchand le plus proche qui en vend une
 payable avec la moitié de sa bourse (`Perception::gear`). `Action::BuyGear` rejoue la boutique (0x32) et achète au
-plus deux pièces, le plus grand progrès d'abord, une par partie, sans deux pièces qui se gênent ni une partie pour
+plus deux pièces, le plus grand gain de valeur d'abord, une par partie, sans deux pièces qui se gênent ni une partie pour
 laquelle le sac a déjà mieux ; `EquipUpgrades` les porte aussitôt, et l'ancienne pièce devient du butin à vendre.
 
 **Groupes de bots** (`ArchBot.BotParties`, `archcore/bot_parties.rs`, `archbot::party::form_parties`). Toutes les

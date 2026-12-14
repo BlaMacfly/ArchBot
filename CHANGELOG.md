@@ -1,5 +1,21 @@
 # Journal des versions
 
+## Non publié — 2026-12-14 (équipement selon les caractéristiques)
+
+- **Valeur de l'équipement** (`archbot::gear`) : un bot porte, achète ou garde une pièce si elle vaut plus que tout ce
+  qu'elle ôterait (l'arme et le bouclier pour une arme à deux mains), et non plus si son niveau d'objet est plus haut.
+  La valeur additionne les dégâts moyens par seconde d'une arme (physiques, élémentaires, héroïques ; la vitesse
+  d'attaque compte les coups par minute, comme le combat d'ArchCore), les défenses physique et héroïque, la moitié des
+  défenses élémentaires, l'esquive, le blocage, un cinquième des PV et de la précision et trois points par
+  caractéristique en plus. À valeur égale (bijoux sans caractéristique de base), le niveau d'objet départage ; aucune
+  pièce ne peut en remplacer une autre puis être remplacée par elle.
+- La même règle sert à `EquipUpgrades`, aux achats chez les marchands d'équipement (classés par gain de valeur) et au
+  tri du butin à vendre. Journal : « Huzym s'équipe (partie 10, niveau d'objet 14, valeur +11.4) ».
+- Non comptés : options tirées à la création, sockets, renforcement, intérêt d'une caractéristique pour la classe.
+- Vérifié : ArchBot 88 tests (2 de plus), ArchCore patché 422 tests, `sim bots` 16/16 ; essai réel (20 bots, 10 min,
+  cinq bots de niveau 15 avec 20 000 pièces) : 42 changements d'équipement, 2 au plus sur une même partie d'un bot,
+  chacun un gain ; 17 pièces d'équipement achetées (Hammer Staff, Bone Staff, Slaymore, High Wizard Robe, Light Crossbow…) ; 182 victoires, 0 erreur.
+
 ## Non publié — 2026-12-14 (arrêt par compte à rebours)
 
 - Vérifié : `server shutdown` et `/announce_restart` (`World.ExitOnRestart = 1`) passent désormais par le même arrêt

@@ -83,7 +83,7 @@ tests/          engine scenarios in a simulated world (movement, obstacles, comb
 | Bots enter the world as real characters, visible to a client (AGPMCHARACTER op 0) | ✅ verified with `archcore sim bots` (real protocol) |
 | Exploration with obstacle avoidance (A* on `map_segment`), stuck detection, hunting-ground drift | ✅ engine tests + live server |
 | Target selection, melee/ranged positioning, real skills, potions, rest, flee, death, resurrection | ✅ engine tests + live server (kills, level-ups, loot observed) |
-| Loot pickup, equipment upgrades, skill learning with real skill points and mastery trees | ✅ live server |
+| Loot pickup, equipment upgrades chosen by item stats, skill learning with real skill points and mastery trees | ✅ live server |
 | Companion: hire, party invitation, follow in formation, stay/come, defensive/aggressive, chat orders | ✅ verified with `archcore sim bots` |
 | Persistence (characters kept and resumed at next start), rotation, day/night population schedule, GM commands, metrics | ✅ live server |
 | Load: 1 → 100 bots on a live test server | ✅ 100 bots: 9.6 ms per AI tick on average (max 22.8 ms), process under 0.25 % of a 16-core machine, +0.7 MB — see docs/TESTS.md |
@@ -237,7 +237,7 @@ tests/          scénarios du moteur dans un monde simulé (déplacement, obstac
 | Entrée dans le monde comme vrais personnages, visibles d'un client (AGPMCHARACTER op 0) | ✅ vérifié par `archcore sim bots` (vrai protocole) |
 | Exploration avec contournement des obstacles (A* sur `map_segment`), détection de blocage, terrain de chasse | ✅ tests du moteur + serveur |
 | Choix de cible, placement au contact ou à distance, compétences réelles, potions, repos, fuite, mort, résurrection | ✅ tests du moteur + serveur (victoires, montées de niveau, butin observés) |
-| Ramassage du butin, équipement des meilleurs objets, apprentissage des compétences (points et arbres réels) | ✅ serveur |
+| Ramassage du butin, équipement des meilleurs objets (selon leurs caractéristiques), apprentissage des compétences (points et arbres réels) | ✅ serveur |
 | Compagnon : embauche, invitation de groupe, suivi en formation, stay/come, défensif/offensif, ordres | ✅ vérifié par `archcore sim bots` |
 | Persistance (personnages gardés et repris), rotation, population selon l'heure, commandes MJ, métriques | ✅ serveur |
 | Charge : 1 → 100 bots sur un serveur de test | ✅ 100 bots : 9,6 ms par tour d'IA en moyenne (max 22,8 ms), processus sous 0,25 % d'une machine à 16 cœurs, +0,7 Mo — docs/TESTS.md |

@@ -242,6 +242,12 @@ Kretyth passés humains de niveau 8 : « Test of Suspicion » prise chez Rembran
 0 erreur. Le premier essai a montré que le bot engageait un nouveau monstre avant de récolter : la récolte passe
 désormais avant (le scénario du simulateur ne reproduit pas ce cas).
 
+Équipement selon les caractéristiques (20 bots, 10 min ; Ozir, Huzym, Kretyth, Peban et Zeidrirn au niveau 15 avec
+20 000 pièces) : 42 changements d'équipement (« Huzym s'équipe (partie 10, niveau d'objet 14, valeur +11.4) »), 2 au
+plus sur une même partie d'un même bot, jamais de retour à la pièce ôtée ; 17 pièces d'équipement achetées chez les marchands
+d'armes (Hammer Staff et Bone Staff chez Paula, Light Crossbow chez Shakil et White, Mace chez Shorty…) ; 182
+victoires, 0 erreur. `sim bots` 16/16 ensuite.
+
 Population selon l'heure (20 bots, 14 min, `PopulationByHour` à 100 % jusqu'à 02 h puis vers 0 % à 03 h) : la
 population visée passe de 20 à 19, 18, 17 puis 16 à 02h01, 02h04, 02h07 et 02h10 ; à chaque pas un bot au calme se
 déconnecte (Cybrudrun, Kretyth, Hymloshoul, Shithia) ; 288 victoires, 0 erreur. `sim bots` 16/16 ensuite, sans horaire.

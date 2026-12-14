@@ -6,10 +6,12 @@
 - **Pas de test de charge mené à terme** (voir TESTS.md § 3) : aucun nombre de bots n'est garanti.
 - **Marchands** : un bot autonome rachète des potions de vie (et de mana pour un lanceur de sorts) et vend son butin
   sans usage, rachète flèches ou carreaux s'il tire à l'arc ou à l'arbalète, et fait réparer son équipement porté usé
-  chez un réparateur (forgeron, éleveur), et achète chez les marchands d'armes et d'armures les pièces d'un niveau
-  d'objet supérieur à celles qu'il porte (deux au plus par passage, la moitié de sa bourse au plus, un passage tous
-  les quarts d'heure) ; il n'achète pas de parchemins et ne compare les pièces que par leur niveau d'objet, pas par
-  leurs caractéristiques. Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
+  chez un réparateur (forgeron, éleveur), et achète chez les marchands d'armes et d'armures les pièces qui valent
+  mieux que celles qu'il porte (deux au plus par passage, la moitié de sa bourse au plus, un passage tous les quarts
+  d'heure) ; il n'achète pas de parchemins. La valeur d'une pièce (`archbot::gear`) vient de ses caractéristiques de
+  base (dégâts par seconde, défenses, PV, précision, esquive, blocage, caractéristiques en plus), avec des poids
+  choisis pour ArchBot ; les options tirées à la création de l'objet, les sockets et le renforcement ne comptent pas,
+  ni l'intérêt d'une caractéristique pour la classe (force et intelligence valent autant). Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
   pied, sans portail. Les compagnons n'y vont pas. Un archer sans munitions va jusqu'au marchand qui en vend
   le plus proche, jusqu'à trois fois `MaxTravelUnits` ; plus loin, ou sans de quoi en payer cent, il ne chasse plus :
   il fuit qui l'attaque et explore. Les flèches et carreaux coûtent 0,1 pièce dans les données ; ArchCore importe ce
@@ -69,7 +71,7 @@
 
 ## Fonctionnalités futures
 
-- Choix d'équipement selon les caractéristiques (et non le seul niveau d'objet) ; marchands et réparation pour les compagnons.
+- Options tirées, sockets et poids des caractéristiques selon la classe dans la valeur de l'équipement ; marchands et réparation pour les compagnons.
 - Enchaînement de plusieurs portails, parchemins de retour.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).

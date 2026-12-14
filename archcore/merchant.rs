@@ -171,8 +171,7 @@ pub fn junk(ctx: &WorldCtx, st: &WorldState, sid: u32) -> Vec<u32> {
                     }
                     // Portable et meilleur que ce qu'il porte : gardé pour `EquipUpgrades`.
                     let wearable = equipment::check(e, w.0, w.1, w.2, w.3).is_ok();
-                    let worn = super::gear::replaced_level(ctx, p, e);
-                    !(wearable && worn.is_none_or(|lv| e.level > lv))
+                    !(wearable && archbot::gear::better(&super::gear::stats(e), &super::gear::replaced(ctx, p, e)))
                 }
             }
         })
