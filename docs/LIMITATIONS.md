@@ -78,7 +78,8 @@
 ## Fonctionnalités futures
 
 - Options tirées, sockets et poids des caractéristiques selon la classe dans la valeur de l'équipement ; marchands et réparation pour les compagnons.
-- Parchemins de retour ; recettes au-dessus du niveau 5 de compétence.
+- Recettes au-dessus du niveau 5 de compétence ; parchemins de destination fixe (« Tullan Passport »…), absents des
+  boutiques et du butin.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
 - Mesures de charge intégrées (CPU du processus, mémoire) dans `/bot stats`.

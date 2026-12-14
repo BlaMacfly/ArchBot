@@ -109,6 +109,8 @@ pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Actio
         Action::BuyGear => super::gear::buy(world, st, sid).await?,
         Action::PrepareHarvest(tid) => super::quests::prepare(world, st, quests, sid, tid).await?,
         Action::CraftForQuest(tid) => super::quests::craft(world, st, quests, sid, tid).await?,
+        Action::TownScroll { roundtrip } => super::scrolls::read(world, st, sid, roundtrip).await?,
+        Action::ScrollBack => super::scrolls::back(world, st, sid).await?,
         Action::HarvestBegin(corpse) => super::quests::harvest_begin(world, st, sid, corpse),
         Action::HarvestEnd(corpse) => super::quests::harvest_end(world, st, sid, corpse).await?,
         Action::Shop { hp_potions, mp_potions, ammo } => super::merchant::shop(world, st, sid, hp_potions, mp_potions, ammo).await?,

@@ -1,5 +1,16 @@
 # Journal des versions
 
+## Non publié — 2026-12-14 (parchemins de voyage)
+
+- **Parchemins de voyage** (`ArchBot.TravelScrolls`, activé par défaut) : pour une course à plus de 15 000 unités
+  (marchand, réparateur, équipement, quête) dont le village est au moins trois fois plus près, un bot autonome lit,
+  hors combat, un « Roundtrip Passport » s'il chasse là, sinon un « Passport ». La course finie, il revient à son
+  terrain de chasse par le retour de l'aller-retour. Les parchemins tombent des monstres ; le bot les gardait déjà.
+  Lecture par AGPMITEM op 3 et retour par l'op 6, comme le client (`archcore/scrolls.rs`) ; refusé (combat, région),
+  plus de parchemin pendant dix minutes.
+- Statut du bot : « N trajet(s) en portail et M par parchemin ».
+- Tests : 92 tests ArchBot (scénario `parchemin_aller_retour_pour_une_course_lointaine`).
+
 ## Non publié — 2026-12-14 (recettes au-delà du niveau 1)
 
 - **Entraînement de production** : une quête qui demande une recette au-dessus de la compétence du bot (jusqu'au

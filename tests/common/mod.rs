@@ -148,6 +148,14 @@ pub struct Sim {
     /// Récolte lancée (cadavre, quand), cadavres déjà récoltés.
     pub harvesting: Option<(EntityId, f64)>,
     pub harvested_corpses: HashSet<EntityId>,
+    /// Parchemins de voyage : village où mène un retour, parchemins de retour et d'aller-retour portés, endroit où
+    /// ramène l'aller-retour lu ; parchemins lus et retours faits.
+    pub village: Option<Pos>,
+    pub town_scrolls: u32,
+    pub roundtrip_scrolls: u32,
+    pub return_point: Option<Pos>,
+    pub scroll_reads: u32,
+    pub scroll_backs: u32,
 }
 
 impl Sim {
@@ -207,6 +215,12 @@ impl Sim {
             gather_broken: false,
             harvesting: None,
             harvested_corpses: HashSet::new(),
+            village: None,
+            town_scrolls: 0,
+            roundtrip_scrolls: 0,
+            return_point: None,
+            scroll_reads: 0,
+            scroll_backs: 0,
         }
     }
 
@@ -290,6 +304,8 @@ impl Sim {
             .filter(|m| !m.alive && wanted.contains(&m.id) && m.died_at.is_some_and(|d| self.t - d <= 20.0) && !self.harvested_corpses.contains(&m.id))
             .min_by(|a, b| a.pos.dist2d(self.me.pos).total_cmp(&b.pos.dist2d(self.me.pos)))
             .map(|m| CorpseView { id: m.id, pos: m.pos });
+        let held = self.town_scrolls + self.roundtrip_scrolls;
+        p.scrolls = ScrollView { village: self.village.filter(|_| held > 0), town: self.town_scrolls, roundtrip: self.roundtrip_scrolls, return_point: self.return_point };
         p
     }
 
@@ -485,6 +501,27 @@ impl Sim {
                             self.me.dest = None;
                             self.portal_trips += 1;
                         }
+                    }
+                }
+                Action::TownScroll { roundtrip } => {
+                    // Comme le serveur : hors combat, un parchemin consommé ; l'aller-retour garde l'endroit quitté.
+                    let held = if *roundtrip { &mut self.roundtrip_scrolls } else { &mut self.town_scrolls };
+                    if let (Some(v), true, true) = (self.village, *held > 0, self.t - self.last_combat >= 10.0) {
+                        *held -= 1;
+                        if *roundtrip {
+                            self.return_point = Some(self.me.pos);
+                        }
+                        self.me.pos = v;
+                        self.me.dest = None;
+                        self.scroll_reads += 1;
+                    }
+                }
+                Action::ScrollBack => {
+                    if let (Some(b), true) = (self.return_point, self.t - self.last_combat >= 10.0) {
+                        self.return_point = None;
+                        self.me.pos = b;
+                        self.me.dest = None;
+                        self.scroll_backs += 1;
                     }
                 }
                 Action::BuyGear => {

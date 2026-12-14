@@ -26,6 +26,7 @@ cible inaccessible, exploration qui s'éloigne puis campe, progression d'expéri
 | Réparation | `reparation_puis_retour_a_la_chasse` (équipement usé en chassant : course chez le réparateur, réparation payée, retour sur son terrain et chasse reprise, pas de course chez le marchand), `reparation_pas_de_course_inutile` (équipement encore bon, pas de quoi payer, sac plein, option désactivée) | PASS |
 | Munitions | `archer_rachete_ses_fleches_et_reprend_la_chasse` (archer sans flèche : aucune proie engagée, course chez le marchand, 1000 flèches payées, chasse reprise), `archer_sans_fleche_attaque_fuit` (attaqué sans flèche : fuite vers le marchand, puis achat), `munitions_pas_de_course_inutile` (carquois garni, marchand sans flèches, pas de quoi payer, `AmmoStock = 0`, guerrier) | PASS |
 | Entraînement | `entrainement_avant_la_recette` (recette au-dessus de la compétence : 400 fabrications d'entraînement prévues, la quête gardée au-delà de 45 minutes tant que l'expérience monte, puis fabriquée et rendue ; échoue sans `QuestView::progress`) | PASS |
+| Parchemins | `parchemin_aller_retour_pour_une_course_lointaine` (marchand à 40 000 unités près du village : aller-retour lu, achat, retour au terrain par l'aller-retour, chasse reprise ; avec des retours au village seuls, un lu à l'aller ; `TravelScrolls` à 0, aucun) | PASS |
 | Marchands | `marchand_rachete_les_potions_et_retourne_chasser` (chasse, potions presque épuisées : course à 12 000 unités, potions rachetées, retour sur son terrain et chasse reprise), `marchand_sac_plein_vendu`, `marchand_pas_de_course_inutile` (pas d'argent pour cinq potions, ou option désactivée) | PASS |
 | 7 — Charge (moteur seul) | `cout_de_cent_cerveaux` : 100 cerveaux × 1000 tours, **1,06 µs par pensée** (débogage, monde simulé compris) | PASS |
 
@@ -255,6 +256,12 @@ Portails enchaînés (298 trajets, 944 enchaînements recensés) : 20 bots penda
 sang → Derivel → Laplesia → Old Tent Village, 1700 + 3400 + 2900 pièces taxe comprise), enchaîne les trois trajets en
 quatre secondes et chasse à l'arrivée (Red Eyeball, Deer, Green Mold) ; 545 victoires en tout, 0 erreur. `sim bots`
 16/16 ensuite.
+
+Parchemins de voyage (20 bots, 10 min) : 12 parchemins lus par 8 bots (Passport pour aller au village, Roundtrip
+Passport quand le bot chassait là), 5 retours au terrain par l'aller-retour (Huzym, Hiazuthhod, Thaepeim) ; Thaepeim
+rend « The Human Village » puis « The Chief's Pain » à Rembrandt et prend « The Lost Anchor », chaque fois par un
+aller-retour (quelques secondes au village au lieu de 20 000 unités de marche) ; Ozir lit un Passport et vend son
+butin chez Darryl. 0 erreur ; `sim bots` 16/16 ensuite.
 
 Recettes au-delà du niveau 1 (20 bots ; 3 019 quêtes à la portée des bots, les 7 au-dessus du niveau 5 écartées).
 Essai dirigé : Ozir (humain, niveau 27 puis 34), quête « To Become a Wolf » (Wolf Potion, Alchemy niveau 3) donnée

@@ -75,6 +75,9 @@ pub struct BotConfig {
     /// `ArchBot.BuyGear` : un bot autonome achète chez les marchands les pièces d'équipement meilleures que les
     /// siennes, quand sa bourse le permet.
     pub buy_gear: bool,
+    /// `ArchBot.TravelScrolls` : un bot autonome lit un parchemin de retour ou d'aller-retour pour une course
+    /// lointaine dont le village est bien plus près, et revient à son terrain de chasse par l'aller-retour.
+    pub travel_scrolls: bool,
     /// `ArchBot.RepairBelowPercent` : durabilité restante (pour cent) d'un objet porté sous laquelle il y va.
     pub repair_below_pct: f64,
     /// `ArchBot.HealAllies` : un bot soigne et renforce les membres de son groupe et le maître d'un compagnon.
@@ -147,6 +150,7 @@ impl Default for BotConfig {
             max_quests: 3,
             repairs: true,
             buy_gear: true,
+            travel_scrolls: true,
             bot_parties: true,
             bot_party_size: 3,
             bot_party_minutes: 30,
@@ -369,6 +373,7 @@ impl BotConfig {
             max_quests: r.bounded("ArchBot.MaxQuests", d.max_quests, 0, 10),
             repairs: r.flag("ArchBot.Repairs", d.repairs),
             buy_gear: r.flag("ArchBot.BuyGear", d.buy_gear),
+            travel_scrolls: r.flag("ArchBot.TravelScrolls", d.travel_scrolls),
             bot_parties: r.flag("ArchBot.BotParties", d.bot_parties),
             bot_party_size: r.bounded("ArchBot.BotPartySize", d.bot_party_size, 2, 5),
             bot_party_minutes: r.bounded("ArchBot.BotPartyMinutes", d.bot_party_minutes, 5, 240),

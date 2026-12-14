@@ -383,6 +383,22 @@ pub struct Perception<'a> {
     pub portal_routes: Vec<PortalRoute>,
     /// Cadavre le plus proche que le bot peut récolter pour une quête en cours (compétence et outil en main).
     pub corpse: Option<CorpseView>,
+    /// Parchemins de voyage portés et où ils mènent.
+    pub scrolls: ScrollView,
+}
+
+/// Parchemins de voyage portés : « Passport » (retour au village), « Roundtrip Passport » (aller-retour, qui garde
+/// l'endroit quitté pour y revenir).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScrollView {
+    /// Village où mène un retour (point de résurrection de la région de rattachement le plus proche), si le bot porte
+    /// un parchemin de retour ou d'aller-retour.
+    pub village: Option<Pos>,
+    /// Parchemins de retour et d'aller-retour portés.
+    pub town: u32,
+    pub roundtrip: u32,
+    /// Endroit où ramène l'aller-retour lu (le bouton de retour du client), s'il y en a un.
+    pub return_point: Option<Pos>,
 }
 
 /// Cadavre à récolter : son identifiant et sa position.
@@ -529,6 +545,7 @@ impl<'a> Perception<'a> {
             quest_offer: None,
             portal_routes: Vec::new(),
             corpse: None,
+            scrolls: ScrollView::default(),
         }
     }
 
@@ -596,6 +613,11 @@ pub enum Action {
     HarvestEnd(EntityId),
     /// Fabriquer l'objet que demande la quête (cuisine, alchimie).
     CraftForQuest(u32),
+    /// Lire un parchemin de retour au village (`roundtrip` : un aller-retour, qui garde l'endroit quitté) ; l'hôte
+    /// applique combat, région et restrictions de l'objet.
+    TownScroll { roundtrip: bool },
+    /// Revenir à l'endroit quitté par un aller-retour.
+    ScrollBack,
     /// Trace pour le journal de l'hôte (mode debug).
     Note(String),
 }
@@ -631,6 +653,8 @@ impl Action {
             Action::HarvestBegin(_) => "harvest",
             Action::HarvestEnd(_) => "harvest_end",
             Action::CraftForQuest(_) => "quest_craft",
+            Action::TownScroll { .. } => "town_scroll",
+            Action::ScrollBack => "scroll_back",
             Action::Note(_) => "note",
         }
     }

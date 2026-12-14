@@ -340,6 +340,54 @@ fn marchand_rachete_les_potions_et_retourne_chasser() {
     assert_eq!(sim.blocked_steps, 0);
 }
 
+/// Parchemins de voyage : marchand à 40 000 unités, près du village ; le bot lit un aller-retour, achète, revient à
+/// son terrain par le retour de l'aller-retour et y chasse. Sans parchemin, ou `TravelScrolls` à 0, il marche.
+#[test]
+fn parchemin_aller_retour_pour_une_course_lointaine() {
+    let monde = |town: u32, roundtrip: u32| {
+        let mut sim = monde_avec_marchand();
+        sim.merchant = Some(MerchantView { pos: Pos::new(-40_000.0, 0.0, 0.0), potion_price: 10, ammo_price: None });
+        sim.village = Some(Pos::new(-39_000.0, 0.0, 500.0));
+        sim.town_scrolls = town;
+        sim.roundtrip_scrolls = roundtrip;
+        sim.me.hp_potions = 20;
+        sim
+    };
+    let mut sim = monde(2, 1);
+    let mut brain = Brain::new(25);
+    sim.run(&mut brain, &cfg(), 60.0, 0.5);
+    let camp = brain.camp().expect("terrain de chasse trouvé");
+    sim.me.hp_potions = 2;
+    sim.run(&mut brain, &cfg(), 240.0, 0.5);
+    assert!(sim.shops >= 1, "passage chez le marchand : {:?} ; trace : {:?}", brain.stats, sim.trace);
+    assert_eq!((sim.scroll_reads, sim.roundtrip_scrolls, sim.town_scrolls), (1, 0, 2), "un aller-retour lu, pas de retour simple");
+    assert_eq!(sim.scroll_backs, 1, "retour au terrain par l'aller-retour : {:?}", brain.stats);
+    assert_eq!(brain.stats.scroll_trips, 2);
+    let kills = brain.stats.kills;
+    sim.run(&mut brain, &cfg(), 120.0, 0.5);
+    assert!(brain.stats.kills > kills, "chasse reprise : {:?}", brain.stats);
+    assert!(sim.me.pos.dist2d(camp) <= 6000.0, "de retour sur son terrain {camp:?} : {:?}", sim.me.pos);
+    assert!(brain.status_line().contains("2 par parchemin"));
+
+    // Seulement des retours au village : un lu à l'aller, retour à pied.
+    let mut sim = monde(1, 0);
+    let mut brain = Brain::new(26);
+    sim.run(&mut brain, &cfg(), 60.0, 0.5);
+    sim.me.hp_potions = 2;
+    sim.run(&mut brain, &cfg(), 240.0, 0.5);
+    assert!(sim.shops >= 1, "passage chez le marchand : {:?}", brain.stats);
+    assert_eq!((sim.scroll_reads, sim.town_scrolls, sim.scroll_backs), (1, 0, 0));
+
+    // Option désactivée : aucun parchemin lu.
+    let mut sim = monde(2, 1);
+    let mut brain = Brain::new(27);
+    let off = BotConfig { travel_scrolls: false, ..cfg() };
+    sim.run(&mut brain, &off, 60.0, 0.5);
+    sim.me.hp_potions = 2;
+    sim.run(&mut brain, &off, 240.0, 0.5);
+    assert_eq!(sim.scroll_reads, 0);
+}
+
 /// Marchand : sac presque plein d'objets sans usage, le bot va les vendre (potions en stock suffisant).
 #[test]
 fn marchand_sac_plein_vendu() {

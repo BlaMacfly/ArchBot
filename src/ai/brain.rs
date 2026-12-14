@@ -77,6 +77,8 @@ pub struct BrainStats {
     pub relocations: u32,
     /// Trajets en portail réussis.
     pub portal_trips: u32,
+    /// Téléportations par parchemin réussies (retour au village, aller-retour, retour à l'endroit quitté).
+    pub scroll_trips: u32,
     /// Passages chez un marchand (vente du butin, achat de potions).
     pub shop_visits: u32,
     /// Passages chez un réparateur.
@@ -133,6 +135,13 @@ const PORTAL_REACH: f64 = 1200.0;
 const PORTAL_WAIT: Duration = Duration::from_secs(6);
 /// Un itinéraire par portail est préféré à la marche s'il est au moins aussi court divisé par ce facteur.
 const PORTAL_GAIN: f64 = 1.5;
+/// Un parchemin de voyage sert pour une course au-delà de cette distance, dont le village est au moins trois fois plus
+/// près.
+const SCROLL_MIN_DISTANCE: f64 = 15_000.0;
+/// Un parchemin lu sans téléportation au bout de ce délai a été refusé (combat, région, objet) : pas d'autre avant
+/// `SCROLL_RETRY`.
+const SCROLL_WAIT: Duration = Duration::from_secs(8);
+const SCROLL_RETRY: Duration = Duration::from_secs(600);
 /// Entre deux courses de quête (prise ou remise).
 const QUEST_COOLDOWN: Duration = Duration::from_secs(20);
 /// Une quête prise ou rendue sans effet est laissée de côté ce temps-là.
@@ -216,6 +225,9 @@ pub struct Brain {
     /// Itinéraire par portail suivi (marche vers le portail de départ), et trajet demandé dont on attend l'arrivée.
     portal: Option<PortalRoute>,
     portal_sent: Option<(Instant, PortalRoute)>,
+    /// Parchemin lu dont on attend la téléportation (quand, d'où), et prochain parchemin permis après un refus.
+    scroll_sent: Option<(Instant, Pos)>,
+    next_scroll: Option<Instant>,
     /// Quêtes : prochaine course de quête permise, quêtes laissées de côté (jusqu'à quand), quêtes en cours vues (depuis
     /// quand, objectifs remplis).
     next_quest: Option<Instant>,
@@ -319,6 +331,8 @@ impl Brain {
             next_gear: None,
             portal: None,
             portal_sent: None,
+            scroll_sent: None,
+            next_scroll: None,
             next_quest: None,
             quest_skip: Vec::new(),
             quest_seen: Vec::new(),
@@ -482,7 +496,7 @@ impl Brain {
             None => mode,
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand, {} chez le réparateur et {} pour de l'équipement{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s), {} récolte(s), {} fabrication(s) et {} achat(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail et {} par parchemin, {} passage(s) chez le marchand, {} chez le réparateur et {} pour de l'équipement{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s), {} récolte(s), {} fabrication(s) et {} achat(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -493,6 +507,7 @@ impl Brain {
             self.stats.relocations,
             self.travel.or(self.portal.map(|r| r.ground)).map(|t| format!(" (en route vers {:.0}, {:.0}{})", t.x, t.z, match self.portal.map(|r| r.hops().len()) { Some(1) => ", par un portail".to_string(), Some(n) => format!(", par {n} portails"), None => String::new() })).unwrap_or_default(),
             self.stats.portal_trips,
+            self.stats.scroll_trips,
             self.stats.shop_visits,
             self.stats.repairs,
             self.stats.gear_visits,
@@ -584,6 +599,20 @@ impl Brain {
             } else if now.saturating_duration_since(at) > PORTAL_WAIT {
                 self.portal_sent = None;
                 self.refused.push((r.ground, now + REFUSE_GROUND_FOR));
+            }
+        }
+
+        // Parchemin lu : téléporté (le trajet repart d'ici), ou refusé (pas d'autre parchemin avant dix minutes).
+        if let Some((at, from)) = self.scroll_sent {
+            if p.me.pos.dist2d(from) > 2000.0 {
+                self.scroll_sent = None;
+                self.stats.scroll_trips += 1;
+                self.nav.clear();
+                self.travel_fails = 0;
+                self.errand_fails = 0;
+            } else if now.saturating_duration_since(at) > SCROLL_WAIT {
+                self.scroll_sent = None;
+                self.next_scroll = Some(now + SCROLL_RETRY);
             }
         }
 
@@ -1065,6 +1094,19 @@ impl Brain {
                 self.abandon_errand(now);
             }
         }
+        // Parchemin de voyage : lu au calme, puis le bot attend la téléportation sur place.
+        if self.scroll_sent.is_some() {
+            return;
+        }
+        if let Some(a) = self.scroll_wanted(p, cfg) {
+            if p.me.moving() {
+                out.push(Action::Stop);
+            }
+            out.push(a);
+            self.scroll_sent = Some((now, p.me.pos));
+            self.nav.clear();
+            return;
+        }
         // Au portail de départ, hors combat (le serveur refuse un joueur en combat) : le trajet.
         if let Some(r) = self.portal.filter(|r| self.errand.is_none() && p.me.pos.dist2d(r.depart) <= PORTAL_REACH) {
             if !p.me.in_combat {
@@ -1528,6 +1570,37 @@ impl Brain {
             .filter_map(|q| q.area)
             .filter(|a| a.dist2d(center) > here * 2.0 && a.dist2d(p.me.pos) <= cfg.max_travel_units && !self.refused.iter().any(|(r, _)| r.dist2d(*a) < here))
             .min_by(|a, b| a.dist2d(p.me.pos).total_cmp(&b.dist2d(p.me.pos)))
+    }
+
+    /// Parchemin de voyage à lire (`ArchBot.TravelScrolls`, hors combat) : pour une course à plus de
+    /// `SCROLL_MIN_DISTANCE` dont le village est au moins trois fois plus près, un aller-retour si le bot chasse ici
+    /// (il y reviendra), sinon un retour au village ; après la course, le retour à l'endroit quitté par l'aller-retour
+    /// quand il est près du terrain de chasse visé.
+    fn scroll_wanted(&self, p: &Perception, cfg: &BotConfig) -> Option<Action> {
+        if !cfg.travel_scrolls || p.me.in_combat || !matches!(self.mode, Mode::Autonomous) || self.next_scroll.is_some_and(|t| p.now < t) {
+            return None;
+        }
+        let s = &p.scrolls;
+        let here = p.me.pos;
+        let near = cfg.explore_radius.max(3000.0);
+        if let Some(m) = self.errand {
+            let far = here.dist2d(m);
+            let village = s.village?;
+            if far <= SCROLL_MIN_DISTANCE || village.dist2d(m) * 3.0 > far {
+                return None;
+            }
+            let hunting_here = self.camp.is_some_and(|c| c.dist2d(here) <= near);
+            return if s.roundtrip > 0 && (hunting_here || s.town == 0) {
+                Some(Action::TownScroll { roundtrip: true })
+            } else if s.town > 0 {
+                Some(Action::TownScroll { roundtrip: false })
+            } else {
+                None
+            };
+        }
+        let t = self.travel?;
+        let back = s.return_point?;
+        (back.dist2d(t) <= near && here.dist2d(t) > SCROLL_MIN_DISTANCE).then_some(Action::ScrollBack)
     }
 
     /// Fin d'une course (faite, trop longue ou impossible) : la suivante du même motif attend `ERRAND_COOLDOWN`.

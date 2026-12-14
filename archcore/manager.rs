@@ -393,6 +393,9 @@ impl Manager {
                         p.portal_routes = self.bots.get(&sid).map(|e| e.portal_routes.clone()).unwrap_or_default();
                     }
                     p.quest_offer = self.bots.get(&sid).and_then(|e| e.quest_offer);
+                    if self.cfg.travel_scrolls {
+                        p.scrolls = super::scrolls::view(&world.ctx, st, sid);
+                    }
                     if let (Some(b), Some(pl)) = (&self.quests, st.players.get(&sid)) {
                         p.quests = b.views(&world.ctx, pl);
                         // Récolte pour une quête : les monstres qui donnent l'objet comptent comme proies de quête, et le

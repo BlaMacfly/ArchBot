@@ -239,12 +239,23 @@ ArchBot.BotPartyMinutes = 30
 
 #    ArchBot.BuyGear
 #        1 : un bot autonome va chez le marchand d'armes ou d'armures le plus
-#        proche qui vend une pièce d'un niveau d'objet supérieur à la sienne et
-#        l'achète (deux pièces au plus par passage, la moitié de sa bourse au
-#        plus, un passage tous les quarts d'heure), puis la porte.
+#        proche qui vend une pièce valant mieux que la sienne (d'après ses
+#        caractéristiques) et l'achète (deux pièces au plus par passage, la
+#        moitié de sa bourse au plus, un passage tous les quarts d'heure), puis
+#        la porte.
 #        Défaut : 1
 
 ArchBot.BuyGear = 1
+
+#    ArchBot.TravelScrolls
+#        1 : pour une course à plus de 15 000 unités (marchand, réparateur,
+#        quête…) dont le village est au moins trois fois plus près, un bot
+#        autonome lit un parchemin tombé des monstres : un « Roundtrip
+#        Passport » s'il chasse là (il revient ensuite à son terrain par le
+#        retour de l'aller-retour), sinon un « Passport » (retour au village).
+#        Défaut : 1
+
+ArchBot.TravelScrolls = 1
 
 #    ArchBot.Repairs
 #        1 : un bot autonome dont un objet porté n'a plus que

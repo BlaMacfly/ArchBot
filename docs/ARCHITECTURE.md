@@ -117,6 +117,17 @@ aussi les effets durables portés par le bot et par chaque joueur vu, avec leurs
 que si son effet (ou un effet de sa famille) manque. Les règles restent celles du serveur : portée d'un ami (refus
 au-delà), membres du groupe dans la zone, coût, relance.
 
+**Parchemins de voyage** (`ArchBot.TravelScrolls`, `archcore/scrolls.rs`). `Perception::scrolls` compte les
+parchemins de retour au village (« Passport », sous-types 0 et 3) et d'aller-retour (« Roundtrip Passport ») du sac,
+le village où ils mènent (`travel::home_village` : point de résurrection de la région de rattachement le plus proche)
+et l'endroit où ramène l'aller-retour lu. Le cerveau (`scroll_wanted`, hors combat) lit, pour une course à plus de
+15 000 unités dont le village est au moins trois fois plus près, un aller-retour s'il chasse là (sinon un retour au
+village) ; la course finie, le voyage vers son terrain passe par le retour de l'aller-retour (`Action::ScrollBack`,
+AGPMITEM op 6) quand son point est près du terrain. `Action::TownScroll` envoie AGPMITEM op 3 comme le client :
+`recovery::use_item` et `travel::use_scroll` appliquent combat, zones, régions, restrictions, monture et métamorphose.
+Sans téléportation au bout de 8 s, plus de parchemin pendant dix minutes. Les parchemins ne se vendent pas en EP8 :
+ils tombent des monstres (groupe 18) et le bot ne les revend jamais.
+
 **Portails** (`ArchBot.Portals`, `archcore/portals.rs`). L'adaptateur recense au premier tour les trajets du client :
 depuis chaque objet portail d'un point, vers les points de ses groupes visés qui ont une arrivée ; points des
 châteaux, de retour seul et des zones de combat entre joueurs écartés. Avec les terrains de chasse (à chaque niveau et
