@@ -75,7 +75,7 @@ Priorités d'un tour, de la plus haute à la plus basse :
 | butin | avant d'engager un nouveau monstre : objets dont le bot a le droit (propriété 30 s), à `PickupRadius`, sinon marche jusqu'à eux ; 15 s au plus, puis pause de 20 s |
 | progression | hors combat : `EquipUpgrades` toutes les 30 s (un objet n'est pris que s'il dépasse tout ce qu'il ôterait, l'autre main comprise pour une arme à deux mains), `LearnSkills` toutes les 60 s s'il a des points |
 | soutien | au calme : soin du plus blessé (le bot sous le seuil de sa classe, un allié sous 60 % de PV : membre du groupe ou maître), puis renforcement manquant (sur soi, sur un allié à 1500 unités au plus, ou de groupe s'il manque à un membre dans la zone), en gardant 30 % des PM ; arrêt puis incantation (un déplacement l'interromprait), rien d'autre tant qu'elle dure ; un allié hors de portée est rejoint (3000 unités au plus pour un soin) ; même compétence sur la même cible pas avant 2 s (soin) ou 8 s (renforcement) plus l'incantation |
-| portail | autonome, au calme : terrain choisi par un itinéraire par portail (voir plus bas) → marche jusqu'au portail de départ ; à 1200 unités, arrêt puis `Action::UsePortal` ; à l'arrivée (4000 unités du point d'arrivée au plus), voyage à pied vers le terrain ; sans arrivée après 6 s, ou portail injoignable trois fois, terrain écarté dix minutes |
+| portail | autonome, au calme : terrain choisi par un itinéraire par portail (voir plus bas) → marche jusqu'au portail de départ ; à 1200 unités, arrêt puis `Action::UsePortal` ; à l'arrivée (4000 unités du point d'arrivée au plus), marche vers le portail suivant de l'itinéraire s'il en reste un, sinon voyage à pied vers le terrain ; sans arrivée après 6 s, ou portail injoignable trois fois, terrain écarté dix minutes |
 | réparateur | autonome, au calme, avant le marchand : un objet porté sous `RepairBelowPercent` de sa durabilité, de quoi payer la réparation (sans la taxe) et une place dans le sac → course chez le réparateur proposé par l'hôte, comme chez le marchand ; à 450 unités, `Action::Repair` ; 5 min entre deux courses de réparation (délai propre, distinct de celui du marchand) |
 | équipement | autonome, hors combat : `Perception::gear` (marchand le plus proche qui vend en or une pièce meilleure que celle portée, prix taxe comprise), de quoi payer, deux places dans le sac, à `MaxTravelUnits` au plus, un passage tous les quarts d'heure → avant la réparation, course jusqu'au marchand ; à 450 unités, `Action::BuyGear` puis `EquipUpgrades` |
 | marchand | autonome, au calme : potions de vie au quart de `PotionStock` ou moins (et de quoi en racheter cinq), munitions de son arme au quart de `AmmoStock` ou moins (marchand qui en vend, de quoi en payer cent, une place dans le sac), ou sac presque plein (2 places au plus) d'au moins 3 objets sans usage → course chez le marchand proposé par l'hôte : plus de nouvelle proie (riposte seulement), trajet par étapes comme un voyage ; à 450 unités, `Action::Shop` (vente, puis achat des potions et des munitions par l'hôte), retour au terrain de chasse ; 10 min au plus, 5 min entre deux courses, abandon après trois étapes manquées |
@@ -120,11 +120,16 @@ au-delà), membres du groupe dans la zone, coût, relance.
 **Portails** (`ArchBot.Portals`, `archcore/portals.rs`). L'adaptateur recense au premier tour les trajets du client :
 depuis chaque objet portail d'un point, vers les points de ses groupes visés qui ont une arrivée ; points des
 châteaux, de retour seul et des zones de combat entre joueurs écartés. Avec les terrains de chasse (à chaque niveau et
-chaque minute), il propose à chaque bot autonome jusqu'à trois itinéraires (`Perception::portal_routes`) : un portail
-à 20 000 unités au plus, admettant sa race aux deux bouts, dont l'arrivée est à plus de 10 000 unités du bot, et le
-terrain de son niveau le plus proche de l'arrivée (20 000 au plus), un itinéraire par terrain. Le cerveau en prend
-un, le moins long à pied (portail plus arrivée-terrain, `MaxTravelUnits` au plus) et payable, quand aucun terrain
-n'est joignable à pied ou que la marche serait au moins 1,5 fois plus longue. `Action::UsePortal` rejoue les paquets
+chaque minute), il propose à chaque bot autonome jusqu'à trois itinéraires (`Perception::portal_routes`) : un premier
+portail à 20 000 unités au plus, puis jusqu'à deux trajets de plus (`PortalRoute::then`, `MAX_PORTAL_HOPS` = 3), chaque
+portail suivant à 8000 unités au plus de l'arrivée précédente (les enchaînements sont calculés une fois au
+recensement) ; tous admettent sa race aux deux bouts, la dernière arrivée est à plus de 10 000 unités du bot, et le
+terrain est celui de son niveau le plus proche de cette arrivée (20 000 au plus), un itinéraire par terrain. Les
+itinéraires sont les plus courts à pied, couche par couche (2000 unités comptées par trajet de plus). Le cerveau en
+prend un, le moins long à pied (marche jusqu'au premier portail, entre les trajets et de la dernière arrivée au
+terrain, `MaxTravelUnits` au plus) et payable avec 30 % de marge pour la taxe, quand aucun terrain n'est joignable à
+pied ou que la marche serait au moins 1,5 fois plus longue ; à chaque arrivée, `PortalRoute::next_leg` donne la
+suite. `Action::UsePortal` rejoue les paquets
 du client (0x31 : demande op 4, puis trajet op 0 avec le nom du point) ; portée, race, combat, prix et taxe restent
 ceux du serveur.
 

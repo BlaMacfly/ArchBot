@@ -432,9 +432,23 @@ pub struct QuestOffer {
     pub giver: Pos,
 }
 
-/// Itinéraire par un portail : marcher jusqu'au portail de départ (`depart` : où l'aborder), s'y faire téléporter
-/// (arrivée autour de `landing`, pour `fee` pièces sans la taxe), puis marcher jusqu'au terrain de chasse `ground`.
-/// `id` : le trajet pour l'hôte.
+/// Trajets en portail d'un itinéraire, au plus.
+pub const MAX_PORTAL_HOPS: usize = 3;
+
+/// Un trajet en portail : l'aborder en `depart`, arriver autour de `landing`, pour `fee` pièces sans la taxe. `id` :
+/// le trajet pour l'hôte.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PortalHop {
+    pub id: u32,
+    pub depart: Pos,
+    pub landing: Pos,
+    pub fee: u64,
+}
+
+/// Itinéraire par portail : marcher jusqu'au portail de départ (`depart` : où l'aborder), s'y faire téléporter
+/// (arrivée autour de `landing`), prendre de même les trajets suivants (`then`, dans l'ordre), puis marcher jusqu'au
+/// terrain de chasse `ground`. `id` : le premier trajet pour l'hôte ; `fee` : le prix de tout l'itinéraire, sans la
+/// taxe.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PortalRoute {
     pub id: u32,
@@ -442,12 +456,44 @@ pub struct PortalRoute {
     pub landing: Pos,
     pub ground: Pos,
     pub fee: u64,
+    pub then: [Option<PortalHop>; MAX_PORTAL_HOPS - 1],
 }
 
 impl PortalRoute {
-    /// Longueur à pied depuis `from` : jusqu'au portail, puis de l'arrivée au terrain.
+    /// Itinéraire fait des trajets `hops` (au moins un, `MAX_PORTAL_HOPS` au plus), puis de la marche jusqu'à `ground`.
+    pub fn chain(hops: &[PortalHop], ground: Pos) -> Option<Self> {
+        let (first, rest) = hops.split_first()?;
+        if rest.len() >= MAX_PORTAL_HOPS {
+            return None;
+        }
+        let mut then = [None; MAX_PORTAL_HOPS - 1];
+        for (slot, h) in then.iter_mut().zip(rest) {
+            *slot = Some(*h);
+        }
+        Some(PortalRoute { id: first.id, depart: first.depart, landing: first.landing, ground, fee: hops.iter().map(|h| h.fee).sum(), then })
+    }
+
+    /// Trajets de l'itinéraire, dans l'ordre (le premier compris).
+    pub fn hops(&self) -> Vec<PortalHop> {
+        let own = self.fee - self.then.iter().flatten().map(|h| h.fee).sum::<u64>().min(self.fee);
+        std::iter::once(PortalHop { id: self.id, depart: self.depart, landing: self.landing, fee: own }).chain(self.then.iter().flatten().copied()).collect()
+    }
+
+    /// Ce qui reste de l'itinéraire une fois le premier trajet fait ; `None` s'il n'y en avait qu'un.
+    pub fn next_leg(&self) -> Option<Self> {
+        let hops = self.hops();
+        (hops.len() > 1).then(|| Self::chain(&hops[1..], self.ground)).flatten()
+    }
+
+    /// Longueur à pied depuis `from` : jusqu'au premier portail, d'une arrivée au portail suivant, puis de la dernière
+    /// arrivée au terrain.
     pub fn walk(&self, from: Pos) -> f64 {
-        from.dist2d(self.depart) + self.landing.dist2d(self.ground)
+        let hops = self.hops();
+        let mut d = from.dist2d(self.depart);
+        for w in hops.windows(2) {
+            d += w[0].landing.dist2d(w[1].depart);
+        }
+        d + hops.last().map_or(self.landing, |h| h.landing).dist2d(self.ground)
     }
 }
 
@@ -617,5 +663,24 @@ mod tests {
         let me = SelfView { hp: 25, hp_max: 100, mp: 0, mp_max: 0, ..Default::default() };
         assert_eq!(me.hp_ratio(), 0.25);
         assert_eq!(me.mp_ratio(), 1.0, "sans PM : jauge pleine");
+    }
+
+    #[test]
+    fn itineraire_a_plusieurs_portails() {
+        let a = PortalHop { id: 1, depart: Pos::new(1000.0, 0.0, 0.0), landing: Pos::new(50_000.0, 0.0, 0.0), fee: 100 };
+        let b = PortalHop { id: 2, depart: Pos::new(52_000.0, 0.0, 0.0), landing: Pos::new(90_000.0, 0.0, 0.0), fee: 40 };
+        let ground = Pos::new(93_000.0, 0.0, 0.0);
+        let r = PortalRoute::chain(&[a, b], ground).unwrap();
+        assert_eq!((r.id, r.fee), (1, 140));
+        assert_eq!(r.hops(), vec![a, b]);
+        assert_eq!(r.walk(Pos::new(0.0, 0.0, 0.0)), 1000.0 + 2000.0 + 3000.0);
+        let n = r.next_leg().unwrap();
+        assert_eq!((n.id, n.fee, n.hops().len(), n.ground), (2, 40, 1, ground));
+        assert!(n.next_leg().is_none());
+        assert!(PortalRoute::chain(&[], ground).is_none());
+        assert!(PortalRoute::chain(&[a, b, a, b], ground).is_none(), "trop de trajets");
+        // Un itinéraire d'un seul trajet, écrit à la main, garde son prix.
+        let seul = PortalRoute { id: 3, fee: 70, ..Default::default() };
+        assert_eq!(seul.hops()[0].fee, 70);
     }
 }

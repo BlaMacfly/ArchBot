@@ -491,7 +491,7 @@ impl Brain {
             self.stats.flees,
             self.stats.loots,
             self.stats.relocations,
-            self.travel.or(self.portal.map(|r| r.ground)).map(|t| format!(" (en route vers {:.0}, {:.0}{})", t.x, t.z, if self.portal.is_some() { ", par un portail" } else { "" })).unwrap_or_default(),
+            self.travel.or(self.portal.map(|r| r.ground)).map(|t| format!(" (en route vers {:.0}, {:.0}{})", t.x, t.z, match self.portal.map(|r| r.hops().len()) { Some(1) => ", par un portail".to_string(), Some(n) => format!(", par {n} portails"), None => String::new() })).unwrap_or_default(),
             self.stats.portal_trips,
             self.stats.shop_visits,
             self.stats.repairs,
@@ -569,12 +569,16 @@ impl Brain {
             self.resurrect_asked = None;
         }
 
-        // Trajet en portail demandé : arrivé (le voyage continue à pied vers le terrain), ou échoué (terrain écarté).
+        // Trajet en portail demandé : arrivé (le voyage continue vers le portail suivant de l'itinéraire, ou à pied
+        // vers le terrain), ou échoué (terrain écarté).
         if let Some((at, r)) = self.portal_sent {
             if p.me.pos.dist2d(r.landing) <= 4000.0 {
                 self.portal_sent = None;
                 self.stats.portal_trips += 1;
-                self.travel = Some(r.ground);
+                match r.next_leg() {
+                    Some(next) => self.portal = Some(next),
+                    None => self.travel = Some(r.ground),
+                }
                 self.travel_fails = 0;
                 self.nav.clear();
             } else if now.saturating_duration_since(at) > PORTAL_WAIT {
@@ -1237,10 +1241,11 @@ impl Brain {
                 d > here && d <= cfg.max_travel_units
             })
             .find(|g| !refused(*g));
-        // Par un portail : le plus court payable ; pris si la marche seule est impossible ou bien plus longue.
+        // Par un ou plusieurs portails : le plus court payable (30 % de marge pour la taxe des régions) ; pris si la
+        // marche seule est impossible ou bien plus longue.
         let portal = cfg
             .portals
-            .then(|| p.portal_routes.iter().filter(|r| p.me.money >= r.fee && r.walk(p.me.pos) <= cfg.max_travel_units && r.ground.dist2d(p.me.pos) > here && !refused(r.ground)).min_by(|a, b| a.walk(p.me.pos).total_cmp(&b.walk(p.me.pos))).copied())
+            .then(|| p.portal_routes.iter().filter(|r| p.me.money >= r.fee + r.fee * 3 / 10 && r.walk(p.me.pos) <= cfg.max_travel_units && r.ground.dist2d(p.me.pos) > here && !refused(r.ground)).min_by(|a, b| a.walk(p.me.pos).total_cmp(&b.walk(p.me.pos))).copied())
             .flatten();
         match (walk, portal) {
             (Some(g), Some(r)) if r.walk(p.me.pos) * PORTAL_GAIN < g.dist2d(p.me.pos) => Some(Route::Portal(r)),

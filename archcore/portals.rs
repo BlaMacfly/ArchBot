@@ -1,4 +1,5 @@
-//! Portails : trajets qu'un bot peut prendre vers un terrain de chasse lointain, et passage au portail.
+//! Portails : itinéraires (un à trois trajets) qu'un bot peut prendre vers un terrain de chasse lointain, et passage
+//! au portail.
 //!
 //! Les trajets sont ceux du client (AgpmEventTeleport, `portal.rs`) : depuis l'objet portail d'un point, vers les
 //! points de ses groupes visés qui ont une arrivée. Sont écartés les points des châteaux (`SpecialType` 2 à 4), de
@@ -13,7 +14,7 @@ use crate::info;
 use crate::world::combat::dist2d;
 use crate::world::portal::{self, Point, MAX_USE_RANGE, REGION_PVP};
 use crate::world::{World, WorldCtx, WorldState};
-use archbot::world::{PortalRoute, Pos};
+use archbot::world::{PortalHop, PortalRoute, Pos, MAX_PORTAL_HOPS};
 use archcore_net::schema::{self, mini};
 use archcore_net::{build_mini, build_packet, decode_packet, Fields};
 use std::collections::HashMap;
@@ -26,6 +27,10 @@ const LANDING_RADIUS: f64 = 20_000.0;
 const MIN_JUMP: f64 = 10_000.0;
 /// Itinéraires proposés au plus.
 const PROPOSED: usize = 3;
+/// Entre deux trajets, le portail suivant est à cette distance à pied de l'arrivée au plus.
+const HOP_WALK: f64 = 8_000.0;
+/// Chaque trajet de plus compte comme cette marche (à longueur égale, le moins de portails).
+const HOP_PENALTY: f64 = 2_000.0;
 
 /// Un trajet possible : du portail `from` (où l'aborder) au point `to` (son numéro, son arrivée).
 #[derive(Clone, Debug)]
@@ -41,6 +46,8 @@ pub struct Edge {
 #[derive(Clone, Debug, Default)]
 pub struct PortalNet {
     pub edges: Vec<Edge>,
+    /// Pour chaque trajet, ceux qu'on peut prendre ensuite : portail à `HOP_WALK` de son arrivée, arrivée lointaine.
+    pub next: Vec<Vec<usize>>,
 }
 
 fn usable(p: &Point) -> bool {
@@ -60,30 +67,83 @@ impl PortalNet {
                 edges.push(Edge { from: portal.point.clone(), to: to.clone(), to_id: dst.id as u32, depart, landing: to_pos(at), fee: net.fee(&portal.point, to) as u64 });
             }
         }
-        PortalNet { edges }
+        let next = edges
+            .iter()
+            .map(|e| (0..edges.len()).filter(|&j| edges[j].depart.dist2d(e.landing) <= HOP_WALK && edges[j].landing.dist2d(e.landing) > MIN_JUMP).collect())
+            .collect();
+        PortalNet { edges, next }
     }
 
-    /// Itinéraires d'un bot (niveau, race, position) vers un terrain de chasse de son niveau : un portail à
-    /// `WALK_TO_PORTAL` au plus, une arrivée lointaine, le terrain le plus proche de l'arrivée ; du moins long au plus
+    /// Enchaînements possibles (un trajet suivi d'un autre).
+    pub fn links(&self) -> usize {
+        self.next.iter().map(Vec::len).sum()
+    }
+
+    /// Itinéraires d'un bot (niveau, race, position) vers un terrain de chasse de son niveau : un premier portail à
+    /// `WALK_TO_PORTAL` au plus, jusqu'à `MAX_PORTAL_HOPS` trajets (chaque portail suivant à `HOP_WALK` de l'arrivée
+    /// précédente), une dernière arrivée lointaine, le terrain le plus proche de l'arrivée ; du moins long au plus
     /// long, un par terrain.
     pub fn routes(&self, ctx: &WorldCtx, grounds: &Grounds, level: i32, below: i32, above: i32, race: i64, from: Pos) -> Vec<PortalRoute> {
         let admits = |name: &str| ctx.portals.points.get(name).is_some_and(|p| p.admits(race));
+        let ok = |e: &Edge| admits(&e.from) && admits(&e.to);
+        // Plus courts chemins (marche + pénalité par trajet), couche par couche : chaque trajet n'est gardé qu'à son
+        // meilleur coût, avec les trajets qui y mènent.
+        let mut best: HashMap<usize, (f64, Vec<usize>)> = HashMap::new();
+        let mut layer: Vec<(usize, f64, Vec<usize>)> = Vec::new();
+        for (i, e) in self.edges.iter().enumerate() {
+            let walk = e.depart.dist2d(from);
+            if walk <= WALK_TO_PORTAL && ok(e) {
+                layer.push((i, walk, vec![i]));
+            }
+        }
+        for depth in 1..=MAX_PORTAL_HOPS {
+            let mut kept = Vec::new();
+            for (i, cost, path) in layer {
+                if best.get(&i).is_some_and(|(c, _)| *c <= cost) {
+                    continue;
+                }
+                best.insert(i, (cost, path.clone()));
+                kept.push((i, cost, path));
+            }
+            if depth == MAX_PORTAL_HOPS {
+                break;
+            }
+            layer = Vec::new();
+            for (i, cost, path) in &kept {
+                for &j in &self.next[*i] {
+                    let f = &self.edges[j];
+                    if path.contains(&j) || !ok(f) {
+                        continue;
+                    }
+                    let mut p = path.clone();
+                    p.push(j);
+                    layer.push((j, cost + self.edges[*i].landing.dist2d(f.depart) + HOP_PENALTY, p));
+                }
+            }
+        }
         let mut near_landing: HashMap<u32, Option<Pos>> = HashMap::new();
-        let mut out: Vec<PortalRoute> = Vec::new();
-        for e in self.edges.iter().filter(|e| e.depart.dist2d(from) <= WALK_TO_PORTAL && e.landing.dist2d(from) > MIN_JUMP && admits(&e.from) && admits(&e.to)) {
+        let mut out: Vec<(f64, PortalRoute)> = Vec::new();
+        for (i, (cost, path)) in &best {
+            let e = &self.edges[*i];
+            if e.landing.dist2d(from) <= MIN_JUMP {
+                continue;
+            }
             let ground = *near_landing.entry(e.to_id).or_insert_with(|| grounds.for_level(level, below, above, e.landing, LANDING_RADIUS).first().copied());
             let Some(ground) = ground else { continue };
-            out.push(PortalRoute { id: e.to_id, depart: e.depart, landing: e.landing, ground, fee: e.fee });
+            let hops: Vec<PortalHop> = path.iter().map(|&k| &self.edges[k]).map(|h| PortalHop { id: h.to_id, depart: h.depart, landing: h.landing, fee: h.fee }).collect();
+            if let Some(r) = PortalRoute::chain(&hops, ground) {
+                out.push((cost + e.landing.dist2d(ground), r));
+            }
         }
-        out.sort_by(|a, b| a.walk(from).total_cmp(&b.walk(from)));
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut seen: Vec<Pos> = Vec::new();
-        out.retain(|r| {
+        out.retain(|(_, r)| {
             let new = !seen.iter().any(|g| g.dist2d(r.ground) < 3000.0);
             seen.push(r.ground);
             new
         });
         out.truncate(PROPOSED);
-        out
+        out.into_iter().map(|(_, r)| r).collect()
     }
 }
 
@@ -115,7 +175,9 @@ pub async fn use_portal(world: &World, st: &mut WorldState, sid: u32, to_id: u32
     let point = encoding_rs::EUC_KR.encode(&to).0.into_owned();
     portal::on_packet(ctx, st, sid, &send(Fields::new(s).with(0, portal::op::TELEPORT_POINT).with(1, base).with(2, cid).with(3, point))?).await?;
     let moved = st.players.get(&sid).is_some_and(|p| dist2d(p.ch.pos(), at) > MAX_USE_RANGE * 2.0);
-    if !moved {
+    if moved {
+        info!("[archbot] {name} prend le portail « {from} » → « {to} »");
+    } else {
         info!("[archbot] {name} : trajet « {from} » → « {to} » refusé");
     }
     Ok(())

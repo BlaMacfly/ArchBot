@@ -496,7 +496,7 @@ fn monde_aux_portails() -> Sim {
     for i in 0..4 {
         sim.mobs.push(Mob::new(0x5000_0400 + i, Pos::new(82_000.0 + 300.0 * i as f32, 0.0, 1000.0), 3, 40, 2));
     }
-    sim.portal_routes = vec![PortalRoute { id: 7, depart: Pos::new(3000.0, 0.0, 0.0), landing: Pos::new(80_000.0, 0.0, 0.0), ground: Pos::new(82_000.0, 0.0, 1000.0), fee: 100 }];
+    sim.portal_routes = vec![PortalRoute { id: 7, depart: Pos::new(3000.0, 0.0, 0.0), landing: Pos::new(80_000.0, 0.0, 0.0), ground: Pos::new(82_000.0, 0.0, 1000.0), fee: 100, ..Default::default() }];
     sim
 }
 
@@ -513,6 +513,39 @@ fn portail_vers_un_terrain_lointain() {
     assert!(brain.stats.kills >= 2, "chasse sur le terrain : {:?}", brain.stats);
     assert!(sim.me.pos.dist2d(Pos::new(82_000.0, 0.0, 1000.0)) <= 6000.0, "sur le terrain : {:?}", sim.me.pos);
     assert!(brain.status_line().contains("1 trajet(s) en portail"));
+}
+
+/// Deux portails : le bot prend le premier, marche de l'arrivée au second, le prend, rejoint le terrain et y chasse ;
+/// sans de quoi payer tout l'itinéraire (taxe comprise), il ne part pas.
+#[test]
+fn portails_enchaines() {
+    let deux = || {
+        let mut sim = monde_aux_portails();
+        sim.mobs.clear();
+        for i in 0..4 {
+            sim.mobs.push(Mob::new(0x5000_0600 + i, Pos::new(202_000.0 + 300.0 * i as f32, 0.0, 1000.0), 3, 40, 2));
+        }
+        let hops = [
+            PortalHop { id: 7, depart: Pos::new(3000.0, 0.0, 0.0), landing: Pos::new(80_000.0, 0.0, 0.0), fee: 100 },
+            PortalHop { id: 9, depart: Pos::new(81_500.0, 0.0, 500.0), landing: Pos::new(200_000.0, 0.0, 0.0), fee: 150 },
+        ];
+        sim.portal_routes = vec![PortalRoute::chain(&hops, Pos::new(202_000.0, 0.0, 1000.0)).unwrap()];
+        sim
+    };
+    let mut sim = deux();
+    let mut brain = Brain::new(43);
+    sim.run(&mut brain, &cfg(), 400.0, 0.5);
+    assert_eq!(sim.portal_trips, 2, "deux trajets : {:?} ; trace : {:?}", brain.stats, sim.trace);
+    assert_eq!(brain.stats.portal_trips, 2);
+    assert_eq!(sim.me.money, 250, "les deux trajets payés");
+    assert!(brain.stats.kills >= 2, "chasse sur le terrain : {:?}", brain.stats);
+    assert!(sim.me.pos.dist2d(Pos::new(202_000.0, 0.0, 1000.0)) <= 6000.0, "sur le terrain : {:?}", sim.me.pos);
+
+    let mut sim = deux();
+    sim.me.money = 300;
+    let mut brain = Brain::new(44);
+    sim.run(&mut brain, &cfg(), 200.0, 0.5);
+    assert_eq!(sim.portal_trips, 0, "250 pièces + 30 % de marge > 300");
 }
 
 /// Portail : un terrain à pied bien plus proche que l'itinéraire est préféré ; pas de trajet sans de quoi le payer, ni

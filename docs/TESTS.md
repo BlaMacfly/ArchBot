@@ -21,7 +21,7 @@ cible inaccessible, exploration qui s'éloigne puis campe, progression d'expéri
 | 5 — Compagnon | `compagnon_suit_et_repond_aux_commandes` (suivi, stay, come, défense du maître) | PASS |
 | mort / fuite / potions | `mort_resurrection_et_reprise`, `fuite_devant_le_surnombre`, `potions_en_combat` | PASS |
 | Terrains de chasse | `voyage_vers_un_terrain_de_son_niveau` (bot de niveau 20, village de monstres de niveau 3 : un départ, arrivée à 24 000 unités, 6 victoires sur place, aucun mur traversé), `terrain_inaccessible_abandonne` (terrain enclos : abandonné après trois étapes manquées, bot hors de l'enceinte), `terrains_de_chasse_desactives` | PASS |
-| Portails | `portail_vers_un_terrain_lointain` (aucun terrain à pied : marche au portail, trajet payé, arrivée à 80 000 unités, terrain rejoint et chasse), `portail_seulement_quand_il_le_faut` (terrain à pied bien plus proche préféré ; pas de quoi payer ; option désactivée), `portail_refuse_terrain_ecarte` (trajet refusé : un seul essai en 400 s) | PASS |
+| Portails | `portail_vers_un_terrain_lointain` (aucun terrain à pied : marche au portail, trajet payé, arrivée à 80 000 unités, terrain rejoint et chasse), `portail_seulement_quand_il_le_faut` (terrain à pied bien plus proche préféré ; pas de quoi payer ; option désactivée), `portail_refuse_terrain_ecarte` (trajet refusé : un seul essai en 400 s), `portails_enchaines` (deux trajets à la suite, 250 pièces payées, terrain rejoint et chasse ; 300 pièces ne suffisent pas avec la marge de 30 %) | PASS |
 | Soutien | `compagnon_soigne_et_renforce_son_maitre` (maître à 30 % de PV à 2000 unités : rejoint, soigné, renforcé sans relance tant que l'effet dure, renforcement propre entretenu, aucune incantation interrompue), `renforcement_relance_a_expiration` (effet de 20 s relancé à chaque fin pendant l'exploration ; rien avec `Buffs = 0`), `soutien_des_allies_desactive` | PASS |
 | Réparation | `reparation_puis_retour_a_la_chasse` (équipement usé en chassant : course chez le réparateur, réparation payée, retour sur son terrain et chasse reprise, pas de course chez le marchand), `reparation_pas_de_course_inutile` (équipement encore bon, pas de quoi payer, sac plein, option désactivée) | PASS |
 | Munitions | `archer_rachete_ses_fleches_et_reprend_la_chasse` (archer sans flèche : aucune proie engagée, course chez le marchand, 1000 flèches payées, chasse reprise), `archer_sans_fleche_attaque_fuit` (attaqué sans flèche : fuite vers le marchand, puis achat), `munitions_pas_de_course_inutile` (carquois garni, marchand sans flèches, pas de quoi payer, `AmmoStock = 0`, guerrier) | PASS |
@@ -247,6 +247,13 @@ désormais avant (le scénario du simulateur ne reproduit pas ce cas).
 plus sur une même partie d'un même bot, jamais de retour à la pièce ôtée ; 17 pièces d'équipement achetées chez les marchands
 d'armes (Hammer Staff et Bone Staff chez Paula, Light Crossbow chez Shakil et White, Mace chez Shorty…) ; 182
 victoires, 0 erreur. `sim bots` 16/16 ensuite.
+
+Portails enchaînés (298 trajets, 944 enchaînements recensés) : 20 bots pendant 10 min, 5 départs par un seul portail
+(Anchorville → Scout's Rest, Norine → Old Tent Village), 0 erreur. Essai dirigé : Ozir (niveau 8) et Huzym
+(niveau 6), 20 000 pièces, placés à l'Autel du sang, sans terrain à pied : chacun part « par 3 portails » (Autel du
+sang → Derivel → Laplesia → Old Tent Village, 1700 + 3400 + 2900 pièces taxe comprise), enchaîne les trois trajets en
+quatre secondes et chasse à l'arrivée (Red Eyeball, Deer, Green Mold) ; 545 victoires en tout, 0 erreur. `sim bots`
+16/16 ensuite.
 
 Population selon l'heure (20 bots, 14 min, `PopulationByHour` à 100 % jusqu'à 02 h puis vers 0 % à 03 h) : la
 population visée passe de 20 à 19, 18, 17 puis 16 à 02h01, 02h04, 02h07 et 02h10 ; à chaque pas un bot au calme se

@@ -1,5 +1,17 @@
 # Journal des versions
 
+## Non publié — 2026-12-14 (portails enchaînés)
+
+- **Itinéraires à plusieurs portails** : un bot autonome peut prendre jusqu'à trois portails à la suite vers un
+  terrain de chasse. L'adaptateur relie les trajets dont le portail suivant est à 8000 unités au plus de l'arrivée
+  précédente et cherche, couche par couche, les itinéraires les moins longs à pied (2000 unités comptées par trajet de
+  plus). `PortalRoute` porte les trajets suivants (`then`, `PortalHop`), son prix total, et `next_leg` donne la suite
+  à chaque arrivée.
+- Un itinéraire n'est pris que si le bot peut payer tous ses trajets avec 30 % de marge pour la taxe des régions.
+- Journal : « part chasser … par 3 portails », et chaque trajet réussi (« prend le portail « … » → « … » ») ; le
+  statut d'un bot donne le nombre de portails restants. Au recensement : nombre d'enchaînements possibles.
+- Tests : 90 tests ArchBot (`itineraire_a_plusieurs_portails`, scénario `portails_enchaines`).
+
 ## Non publié — 2026-12-14 (équipement selon les caractéristiques)
 
 - **Valeur de l'équipement** (`archbot::gear`) : un bot porte, achète ou garde une pièce si elle vaut plus que tout ce

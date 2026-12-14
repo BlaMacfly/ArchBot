@@ -246,7 +246,7 @@ tests/          scénarios du moteur dans un monde simulé (déplacement, obstac
 | Titres, Gacha | ⚪ ignorés par les bots (rien ne casse) |
 | Rendu dans le vrai client ArchLord | ⚪ pas encore vérifié (seulement ce que le serveur envoie à un client simulé) |
 | Terrains de chasse par niveau, courses chez le marchand (potions et flèches achetées, butin sans usage vendu), chez les marchands d'armes et d'armures (meilleur équipement acheté, 13 décembre 2026) et chez le réparateur (équipement usé) | ✅ tests du moteur + serveur de test, 11 décembre 2026 |
-| Portails vers les terrains de chasse lointains (un trajet, prix payé) | ✅ tests du moteur + serveur de test, 12 décembre 2026 |
+| Portails vers les terrains de chasse lointains (un à trois trajets à la suite, prix payés) | ✅ tests du moteur + serveur de test, 12 et 14 décembre 2026 |
 | Groupes de bots : des bots autonomes proches et de niveaux voisins se groupent (rôles variés, un tank mène), les autres suivent et aident le chef, 13 décembre 2026 | ✅ tests du moteur + serveur de test |
 | Rôles en combat dans les groupes de bots : le tank protège les membres, les dégâts attendent qu'il engage, un soigneur soigne dès 80 %, 13 décembre 2026 | ✅ tests du moteur + serveur de test |
 | Soins et renforcements du bot et de ses alliés (membres du groupe, maître d'un compagnon) | ✅ tests du moteur ; renforcements propres vus sur le serveur de test ; soin d'un allié vérifié en simulation seulement |

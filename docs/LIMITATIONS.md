@@ -53,10 +53,12 @@
 - **Compétences de zone, invocations, états spéciaux** : lancées comme des compétences offensives
   ordinaires, sans tactique propre.
 - **Terrains de chasse** : tirés des seuls points d'apparition (cases de 3000 unités, blocs de 3 × 3) ; le voyage se
-  fait à pied, par étapes de 8000 unités, ou par **un seul** portail (pas d'enchaînement de trajets, pas de châteaux,
-  de zones de combat entre joueurs ni de points de retour seul) : un terrain derrière une mer, dans un donjon ou
-  derrière un passage que la carte des segments ne connaît pas, sans portail qui y mène, est essayé puis écarté dix
-  minutes. Le portail est pris au plus proche à vol d'oiseau, sans tenir compte du prix tant qu'il est payable. Les
+  fait à pied, par étapes de 8000 unités, ou par trois portails au plus (le portail suivant à 8000 unités au plus de
+  l'arrivée précédente ; pas de châteaux, de zones de combat entre joueurs ni de points de retour seul, pas de
+  parchemins de retour) : un terrain derrière une mer, dans un donjon ou derrière un passage que la carte des segments
+  ne connaît pas, sans portail qui y mène, est essayé puis écarté dix minutes. L'itinéraire est le moins long à pied
+  (2000 unités comptées par trajet de plus), sans tenir compte du prix tant que tout l'itinéraire est payable avec 30 %
+  de marge pour la taxe ; un bot qui n'a plus de quoi payer un trajet suivant chasse là où il est arrivé. Les
   compagnons ne prennent pas de portail (ils suivent leur maître, qui peut en prendre un). Le centre de
   chasse trouvé n'est pas enregistré en base : après un redémarrage, le bot repart de son village et retrouve un
   terrain au bout de trois explorations sans proie. Un bot déplacé à plus de 36 000 unités (MJ, portail) chasse là où
@@ -72,7 +74,7 @@
 ## Fonctionnalités futures
 
 - Options tirées, sockets et poids des caractéristiques selon la classe dans la valeur de l'équipement ; marchands et réparation pour les compagnons.
-- Enchaînement de plusieurs portails, parchemins de retour.
+- Parchemins de retour.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
 - Mesures de charge intégrées (CPU du processus, mémoire) dans `/bot stats`.

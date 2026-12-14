@@ -345,7 +345,7 @@ impl Manager {
         }
         if self.cfg.portals && self.cfg.hunting_grounds && self.portals.is_none() {
             let n = portals::PortalNet::build(&world.ctx);
-            info!("[archbot] {} trajet(s) en portail utilisables", n.edges.len());
+            info!("[archbot] {} trajet(s) en portail utilisables, {} enchaînement(s) possibles", n.edges.len(), n.links());
             self.portals = Some(n);
         }
         if self.cfg.quests && self.quests.is_none() {
@@ -462,7 +462,11 @@ impl Manager {
                         info!("[archbot] {} (niveau {}) part chasser vers {:.0}, {:.0} ({:.0} unités)", e.name, pl.ch.level, t.x, t.z, t.dist2d(perception::to_pos(pl.ch.pos())));
                     } else if let (Some(r), Some(pl)) = (e.brain.portal(), st.players.get(&sid)) {
                         let here = perception::to_pos(pl.ch.pos());
-                        info!("[archbot] {} (niveau {}) part chasser vers {:.0}, {:.0} par un portail ({:.0} unités à pied jusqu'au portail, {:.0} à vol d'oiseau)", e.name, pl.ch.level, r.ground.x, r.ground.z, r.depart.dist2d(here), r.ground.dist2d(here));
+                        let by = match r.hops().len() {
+                            1 => "un portail".to_string(),
+                            n => format!("{n} portails"),
+                        };
+                        info!("[archbot] {} (niveau {}) part chasser vers {:.0}, {:.0} par {by} ({:.0} unités à pied jusqu'au portail, {:.0} à vol d'oiseau)", e.name, pl.ch.level, r.ground.x, r.ground.z, r.depart.dist2d(here), r.ground.dist2d(here));
                     }
                 }
             }

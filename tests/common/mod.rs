@@ -470,7 +470,8 @@ impl Sim {
                     }
                 }
                 Action::UsePortal { route } => {
-                    if let Some(r) = self.portal_routes.iter().find(|r| r.id == *route).copied() {
+                    // Un trajet de n'importe quel itinéraire proposé (premier ou suivant).
+                    if let Some(r) = self.portal_routes.iter().flat_map(|r| r.hops()).find(|h| h.id == *route) {
                         if !self.portals_broken && r.depart.dist2d(self.me.pos) <= 1600.0 && self.me.money >= r.fee && self.t - self.last_combat >= 10.0 {
                             self.me.money -= r.fee;
                             self.me.pos = r.landing;
