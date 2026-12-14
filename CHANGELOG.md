@@ -1,5 +1,12 @@
 # Journal des versions
 
+## Non publié — 2026-12-14 (arrêt par compte à rebours)
+
+- Vérifié : `server shutdown` et `/announce_restart` (`World.ExitOnRestart = 1`) passent désormais par le même arrêt
+  propre que Ctrl+C dans ArchCore (`world::shutdown::request`), donc par `archbot::shutdown` : 20 bots sortis du monde
+  (positions et progression enregistrées) avant les joueurs, puis bases fermées, 0 erreur (`archcore sim shutdown`).
+  La limite « arrêt propre seulement par Ctrl+C » est retirée de `LIMITATIONS.md` ; aucun code changé.
+
 ## Non publié — 2026-12-14 (population selon l'heure)
 
 - **Population jour/nuit** : nouvelle clé `ArchBot.PopulationByHour`, 24 pourcentages (de 0 h à 23 h, heure locale du

@@ -152,8 +152,12 @@ bot au-delà de 36 000 unités (2 × 6 × `ExploreRadius`). Après correction, m
 identiques** en base. Avertissements des deux dernières passes : deux requêtes lentes de MariaDB (243 et
 346 ms, `character_items`), une reconnexion du compte MJ, deux connexions de simulateur fermées ; aucun du module.
 
-Arrêt d'ArchCore : le seul arrêt propre est Ctrl+C (`server::run` attend `tokio::signal::ctrl_c`, puis
-`archbot::shutdown` et la fermeture des bases). Sous Windows sans console, il faut l'envoyer par
+Arrêt d'ArchCore : Ctrl+C, la fermeture de la console et la fin d'un compte à rebours (`server shutdown`,
+`/announce_restart` avec `World.ExitOnRestart = 1`) mènent au même arrêt propre (`server::run` : `archbot::shutdown`,
+`world::shutdown::run`, fermeture des bases). Vérifié le 14 décembre 2026 : 20 bots en jeu, `archcore sim shutdown`
+(redémarrage dans 2 s) → « 20 bot(s) sorti(s) du monde » une seconde avant la sortie des 2 joueurs, « arrêt
+terminé », 0 erreur. Ancienne note, avant qu'ArchCore fasse aboutir le compte à rebours à ce chemin : le seul arrêt
+propre était Ctrl+C. Sous Windows sans console, il faut l'envoyer par
 `AttachConsole` + `GenerateConsoleCtrlEvent` (script utilisé : un PowerShell qui s'attache à la console du
 serveur). `server shutdown` / `/announce_restart` avec `World.ExitOnRestart = 1` finissent par
 `std::process::exit(0)` sans passer par cette séquence : les bots ne sont pas sortis proprement et les bases ne

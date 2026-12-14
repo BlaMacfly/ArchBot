@@ -63,10 +63,6 @@
   (table `character_template`) : limitation du contrôle d'ArchCore, le modèle est bien jouable.
 - **Patch d'ArchCore** : écrit pour le commit `aa56905` de la branche `Core` ; à rejouer à la main si le
   serveur évolue.
-- **Arrêt du serveur** : les bots ne sont sortis proprement (`archbot::shutdown`) que par Ctrl+C. Le compte à
-  rebours de `server shutdown` / `/announce_restart` (`World.ExitOnRestart = 1`) termine ArchCore par
-  `std::process::exit(0)` sans cette étape : positions et compteurs des bots depuis leur dernière écriture
-  sont perdus. À corriger côté ArchCore (même chemin d'arrêt que Ctrl+C).
 - **Baisse de population** : les bots en trop partent au calme d'abord ; un bot sans cesse en combat peut
   rester jusqu'à 30 s de plus.
 - Les bots parlent français (réponses aux ordres) ; pas de localisation.
