@@ -83,6 +83,28 @@ pub fn leavers(candidates: &[Leaver], autonomous: usize, target: usize, max: usi
     out
 }
 
+/// Horaire de population : pourcentage de la population de référence pour chaque heure, de 0 h à 23 h.
+pub type Schedule = [u16; 24];
+
+/// Pourcentage de l'horaire à `hour:minute`, glissant d'une heure à la suivante (23 h rejoint 0 h) pour que la
+/// population monte et descende peu à peu, sans palier brutal.
+pub fn schedule_percent(s: &Schedule, hour: u32, minute: u32) -> f64 {
+    let h = (hour % 24) as usize;
+    let (cur, next) = (f64::from(s[h]), f64::from(s[(h + 1) % 24]));
+    cur + (next - cur) * f64::from(minute.min(59)) / 60.0
+}
+
+/// Population visée par l'horaire : la part `percent` de la population de référence `base`, arrondie à l'inférieur.
+pub fn scheduled_target(base: usize, percent: f64) -> usize {
+    (base as f64 * percent.max(0.0) / 100.0 + 1e-9).floor() as usize
+}
+
+/// Population de référence qui donne `target` bots au pourcentage `percent` (la plus petite), pour qu'un
+/// changement manuel (`/bot spawn`, `/bot despawn`) tienne quand l'horaire est actif ; `None` à 0 %.
+pub fn base_for(target: usize, percent: f64) -> Option<usize> {
+    (percent > 0.0).then(|| ((target as f64 * 100.0 / percent) - 1e-9).ceil().max(0.0) as usize)
+}
+
 /// Cadence des entrées en jeu : une au plus par intervalle.
 #[derive(Clone, Debug)]
 pub struct SpawnPacer {
@@ -109,6 +131,33 @@ impl SpawnPacer {
 mod tests {
     use super::*;
     use rand::SeedableRng;
+
+    #[test]
+    fn horaire_de_population() {
+        let mut s: Schedule = [100; 24];
+        s[2] = 20;
+        s[3] = 40;
+        s[23] = 50;
+        s[0] = 150;
+        // Pourcentage glissant d'une heure à la suivante, 23 h rejoignant 0 h.
+        assert_eq!(schedule_percent(&s, 2, 0), 20.0);
+        assert_eq!(schedule_percent(&s, 2, 30), 30.0);
+        assert_eq!(schedule_percent(&s, 23, 30), 100.0);
+        assert_eq!(schedule_percent(&s, 47, 0), 50.0, "heure ramenée sur 24");
+        // Part de la population de référence, arrondie à l'inférieur.
+        assert_eq!(scheduled_target(20, 30.0), 6);
+        assert_eq!(scheduled_target(20, 150.0), 30);
+        assert_eq!(scheduled_target(7, 50.0), 3);
+        assert_eq!(scheduled_target(20, 0.0), 0);
+        // La référence recalculée redonne exactement la cible voulue jusqu'à 100 %.
+        for pct in [5.0, 30.0, 33.3, 50.0, 70.0, 99.0, 100.0] {
+            for t in 0..60 {
+                let b = base_for(t, pct).unwrap();
+                assert_eq!(scheduled_target(b, pct), t, "{t} bots à {pct} % (référence {b})");
+            }
+        }
+        assert_eq!(base_for(5, 0.0), None);
+    }
 
     #[test]
     fn surplus_de_population() {

@@ -1,5 +1,19 @@
 # Journal des versions
 
+## Non publié — 2026-12-14 (population selon l'heure)
+
+- **Population jour/nuit** : nouvelle clé `ArchBot.PopulationByHour`, 24 pourcentages (de 0 h à 23 h, heure locale du
+  serveur, 0 à 300) de la population de référence (`InitialPopulation`, ou `/bot population n`). La population visée
+  glisse d'une heure à la suivante (pas de palier brutal) ; les bots en trop se déconnectent au calme, comme des
+  joueurs, et les manquants entrent au rythme de `SpawnIntervalMs`. Chaque changement est écrit au journal
+  (« horaire 02h04 (93 % de 20) : population visée 19 → 18 »). Vide (défaut) : population constante, comme avant.
+- `/bot population n` fixe la référence et indique la part prévue pour l'heure ; `/bot spawn` et `/bot despawn`
+  recalculent la référence pour que leur effet tienne à cette heure. Arrêt du serveur : référence remise à 0.
+- Vérifié : ArchBot 86 tests (horaire du moteur, lecture de la clé), ArchCore patché 422 tests, `sim bots` 16/16 ;
+  essai réel (20 bots, horaire de 100 % à 02 h vers 0 % à 03 h) : population visée 20 → 19 → 18 → 17 → 16 à 02h01,
+  02h04, 02h07 et 02h10, un bot déconnecté au calme à chaque pas (Cybrudrun, Kretyth, Hymloshoul, Shithia), 288
+  victoires pendant l'essai, 0 erreur.
+
 ## Non publié — 2026-12-13 (objets cuisinés ou distillés)
 
 - **Objets de quête fabriqués** : l'objet à rapporter qui ne s'achète pas et ne se récolte pas, mais se cuisine

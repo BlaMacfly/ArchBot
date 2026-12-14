@@ -66,6 +66,9 @@ pub struct Manager {
     pub bots: HashMap<u32, BotEntry>,
     /// Population de bots autonomes visée.
     pub target_population: usize,
+    /// Population de référence (`ArchBot.InitialPopulation`, puis `/bot population n`) : avec
+    /// `ArchBot.PopulationByHour`, la population visée en est la part prévue pour l'heure.
+    pub base_population: usize,
     /// Personnages de bots en base, pas en jeu.
     pub pool: Vec<BotRow>,
     pacer: SpawnPacer,
@@ -100,6 +103,7 @@ impl Manager {
             cfg,
             bots: HashMap::new(),
             target_population: target,
+            base_population: target,
             pool,
             rng: StdRng::seed_from_u64(seed),
             metrics: Metrics::default(),
@@ -112,6 +116,34 @@ impl Manager {
             portals: None,
             quests: None,
         }
+    }
+
+    /// Pourcentage de l'horaire de population à l'heure locale du serveur, avec l'heure et la minute ;
+    /// `None` sans horaire.
+    pub fn schedule_now(&self) -> Option<(f64, u32, u32)> {
+        use chrono::Timelike;
+        let s = self.cfg.population_by_hour.as_ref()?;
+        let t = chrono::Local::now();
+        Some((archbot::population::schedule_percent(s, t.hour(), t.minute()), t.hour(), t.minute()))
+    }
+
+    /// Population visée pour la référence `base` à cette heure (la référence elle-même sans horaire).
+    pub fn scheduled(&self, base: usize) -> usize {
+        match self.schedule_now() {
+            Some((pct, ..)) => archbot::population::scheduled_target(base, pct),
+            None => base,
+        }
+        .min(self.cfg.max_bots)
+    }
+
+    /// Change à la main la population visée (`/bot spawn`, `/bot despawn`) : avec un horaire, la référence est
+    /// recalculée pour que la cible tienne à cette heure, puis suive l'horaire.
+    pub fn retarget(&mut self, target: usize) {
+        self.target_population = target;
+        self.base_population = match self.schedule_now() {
+            Some((pct, ..)) => archbot::population::base_for(target, pct).unwrap_or(self.base_population),
+            None => target,
+        };
     }
 
     pub fn is_bot(&self, sid: u32) -> bool {
@@ -216,6 +248,15 @@ impl Manager {
                 if self.cfg.persist_characters {
                     self.pool.push(e.row);
                 }
+            }
+        }
+        // Horaire de population : la cible suit l'heure locale, par petits pas (le pourcentage glisse d'une heure
+        // à la suivante) ; les bots en trop partent au calme, comme pour `/bot population`.
+        if let Some((pct, h, mi)) = self.schedule_now() {
+            let target = archbot::population::scheduled_target(self.base_population, pct).min(self.cfg.max_bots);
+            if target != self.target_population {
+                info!("[archbot] horaire {h:02}h{mi:02} ({pct:.0} % de {}) : population visée {} → {target}", self.base_population, self.target_population);
+                self.target_population = target;
             }
         }
         // Population autonome.

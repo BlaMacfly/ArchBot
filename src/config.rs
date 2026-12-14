@@ -104,6 +104,9 @@ pub struct BotConfig {
     pub name_prefix: String,
     /// `ArchBot.RotationMinutes` : durée de session d'un bot autonome avant qu'il cède sa place (0 : jamais).
     pub rotation_minutes: u64,
+    /// `ArchBot.PopulationByHour` : 24 pourcentages (de 0 h à 23 h, heure locale du serveur) de la population de
+    /// référence ; `None` : population constante.
+    pub population_by_hour: Option<crate::population::Schedule>,
     /// `ArchBot.FollowDistance` : distance de suivi par défaut d'un compagnon.
     pub follow_distance: f64,
     /// `ArchBot.Chatter` : les bots répondent aux commandes par des messages.
@@ -165,6 +168,7 @@ impl Default for BotConfig {
             account_prefix: "archbot_".into(),
             name_prefix: String::new(),
             rotation_minutes: 0,
+            population_by_hour: None,
             follow_distance: 300.0,
             chatter: true,
             debug: false,
@@ -224,6 +228,7 @@ pub const KEYS: &[&str] = &[
     "ArchBot.AccountPrefix",
     "ArchBot.NamePrefix",
     "ArchBot.RotationMinutes",
+    "ArchBot.PopulationByHour",
     "ArchBot.FollowDistance",
     "ArchBot.Chatter",
     "ArchBot.Debug",
@@ -282,6 +287,20 @@ impl Reader<'_> {
 
     fn text(&self, key: &str, default: &str) -> String {
         self.raw(key).map(str::to_string).unwrap_or_else(|| default.to_string())
+    }
+
+    /// Horaire de population : vide, ou exactement 24 pourcentages de 0 à 300 séparés par des virgules.
+    fn schedule(&mut self, key: &str) -> Option<crate::population::Schedule> {
+        let v = self.raw(key).map(str::to_string).filter(|v| !v.is_empty())?;
+        let parts: Vec<&str> = v.split(',').map(str::trim).collect();
+        let values: Vec<u16> = parts.iter().filter_map(|p| p.parse::<u16>().ok()).filter(|n| *n <= 300).collect();
+        if parts.len() != 24 || values.len() != 24 {
+            self.warnings.push(format!("{key} : 24 pourcentages de 0 à 300 attendus (de 0 h à 23 h), {} valeur(s) lue(s) ; population constante", parts.len()));
+            return None;
+        }
+        let mut out = [0u16; 24];
+        out.copy_from_slice(&values);
+        Some(out)
     }
 
     fn list(&mut self, key: &str) -> Vec<u32> {
@@ -371,6 +390,7 @@ impl BotConfig {
             account_prefix: r.text("ArchBot.AccountPrefix", &d.account_prefix),
             name_prefix: r.text("ArchBot.NamePrefix", &d.name_prefix),
             rotation_minutes: r.bounded("ArchBot.RotationMinutes", d.rotation_minutes, 0, 100_000),
+            population_by_hour: r.schedule("ArchBot.PopulationByHour"),
             follow_distance: r.bounded("ArchBot.FollowDistance", d.follow_distance, 100.0, 3000.0),
             chatter: r.flag("ArchBot.Chatter", d.chatter),
             debug: r.flag("ArchBot.Debug", d.debug),
@@ -404,6 +424,9 @@ impl BotConfig {
             if self.autonomous { "oui" } else { "non" },
             if self.companions { "oui" } else { "non" }
         );
+        if self.population_by_hour.is_some() {
+            s.push_str(", population selon l'heure");
+        }
         s
     }
 }
@@ -465,5 +488,22 @@ mod tests {
         assert_eq!(p.config.max_bots, 3);
         assert_eq!(p.config.far_tick_divisor, 3);
         assert!(p.config.debug && p.config.chatter);
+    }
+
+    #[test]
+    fn horaire_de_population() {
+        let curve = (0..24).map(|h| (h * 10).to_string()).collect::<Vec<_>>().join(", ");
+        let p = BotConfig::from_conf_text(&format!("ArchBot.PopulationByHour = \"{curve}\"\n"));
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        let s = p.config.population_by_hour.expect("horaire lu");
+        assert_eq!((s[0], s[23]), (0, 230));
+        // Vide : population constante, sans avertissement.
+        let p = BotConfig::from_conf_text("ArchBot.PopulationByHour = \"\"\n");
+        assert!(p.config.population_by_hour.is_none() && p.warnings.is_empty());
+        // Mauvais nombre de valeurs, ou valeur hors bornes : ignoré, avec un avertissement.
+        for bad in ["50, 60", &format!("{curve}, 10"), &curve.replace("230", "400"), &curve.replace("230", "x")] {
+            let p = BotConfig::from_conf_text(&format!("ArchBot.PopulationByHour = {bad}\n"));
+            assert!(p.config.population_by_hour.is_none() && p.warnings.len() == 1, "{bad} : {:?}", p.warnings);
+        }
     }
 }

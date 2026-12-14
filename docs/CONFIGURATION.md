@@ -57,6 +57,7 @@ signalée ; tout est écrit dans le journal du serveur. Chaque clé est lue par 
 | `ArchBot.AccountPrefix` | `archbot_` | texte | Préfixe des comptes des bots |
 | `ArchBot.NamePrefix` | vide | texte | Préfixe des noms des personnages |
 | `ArchBot.RotationMinutes` | 0 | 0–100000 | Durée de session d'un bot autonome (±50 %) avant qu'un autre prenne sa place ; 0 : jamais |
+| `ArchBot.PopulationByHour` | vide | 24 × 0–300 | Population selon l'heure locale du serveur : 24 pourcentages (0 h à 23 h) de la population de référence (`InitialPopulation`, ou `/bot population n`), la cible glissant d'une heure à la suivante ; vide : population constante |
 | `ArchBot.FollowDistance` | 300 | 100–3000 | Distance de suivi par défaut d'un compagnon |
 | `ArchBot.Chatter` | 1 | 0/1 | Les bots répondent aux ordres et aux chuchotements |
 | `ArchBot.Debug` | 0 | 0/1 | Chaque action dans le journal (`ARCHCORE_TRACE=1` pour le niveau DEBUG), rapport de métriques tous les 20 tours |
@@ -71,6 +72,13 @@ ArchBot.MaxBots = 30
 ArchBot.MinLevel = 1
 ArchBot.MaxLevel = 15
 ArchBot.RotationMinutes = 90
+```
+
+Monde calme la nuit, animé en soirée (20 bots de référence : 2 à 4 h du matin, 24 vers 20 h) :
+
+```text
+ArchBot.InitialPopulation = 20
+ArchBot.PopulationByHour = "30, 20, 15, 10, 10, 15, 25, 40, 50, 60, 65, 70, 75, 70, 70, 75, 80, 90, 100, 110, 120, 110, 80, 50"
 ```
 
 Compagnons seulement :

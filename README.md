@@ -85,7 +85,7 @@ tests/          engine scenarios in a simulated world (movement, obstacles, comb
 | Target selection, melee/ranged positioning, real skills, potions, rest, flee, death, resurrection | ✅ engine tests + live server (kills, level-ups, loot observed) |
 | Loot pickup, equipment upgrades, skill learning with real skill points and mastery trees | ✅ live server |
 | Companion: hire, party invitation, follow in formation, stay/come, defensive/aggressive, chat orders | ✅ verified with `archcore sim bots` |
-| Persistence (characters kept and resumed at next start), rotation, GM commands, metrics | ✅ live server |
+| Persistence (characters kept and resumed at next start), rotation, day/night population schedule, GM commands, metrics | ✅ live server |
 | Load: 1 → 100 bots on a live test server | ✅ 100 bots: 9.6 ms per AI tick on average (max 22.8 ms), process under 0.25 % of a 16-core machine, +0.7 MB — see docs/TESTS.md |
 | ArchCore `6b1bf96` (Webzen quests, titles, masteries, 64-bit XP curve 1-121, Gacha) | ✅ live test server, 9 November 2026: 17 min, 12 to 20 autonomous bots + 1 companion, 16/16 end-to-end checks, 8/8 companion checks (12 min), 360 kills, 1 104 pickups, 2 deaths and resurrections, 5 000 000 000 XP counted (64 bits), 0 module error, process at 0.08 % CPU on average |
 | Hunting, gathering and messenger quests (taken from NPCs or world objects, monsters hunted, items gathered on world objects, harvested from corpses, cooked or brewed (Cooking, Alchemy), bought from merchants or carried, quest returned for the reward, quest chains followed) | ✅ engine tests + live test server, 13 December 2026 |
@@ -239,7 +239,7 @@ tests/          scénarios du moteur dans un monde simulé (déplacement, obstac
 | Choix de cible, placement au contact ou à distance, compétences réelles, potions, repos, fuite, mort, résurrection | ✅ tests du moteur + serveur (victoires, montées de niveau, butin observés) |
 | Ramassage du butin, équipement des meilleurs objets, apprentissage des compétences (points et arbres réels) | ✅ serveur |
 | Compagnon : embauche, invitation de groupe, suivi en formation, stay/come, défensif/offensif, ordres | ✅ vérifié par `archcore sim bots` |
-| Persistance (personnages gardés et repris), rotation, commandes MJ, métriques | ✅ serveur |
+| Persistance (personnages gardés et repris), rotation, population selon l'heure, commandes MJ, métriques | ✅ serveur |
 | Charge : 1 → 100 bots sur un serveur de test | ✅ 100 bots : 9,6 ms par tour d'IA en moyenne (max 22,8 ms), processus sous 0,25 % d'une machine à 16 cœurs, +0,7 Mo — docs/TESTS.md |
 | ArchCore `6b1bf96` (quêtes, titres, maîtrises de Webzen, courbe d'expérience 1-121 en 64 bits, Gacha) | ✅ serveur de test, 9 novembre 2026 : 17 min, 12 à 20 bots autonomes + 1 compagnon, 16/16 vérifications de bout en bout, 8/8 pour le compagnon (12 min), 360 victoires, 1 104 ramassages, 2 morts et résurrections, 5 000 000 000 points d'expérience comptés (64 bits), 0 erreur du module, processus à 0,08 % de CPU en moyenne |
 | Quêtes de chasse, de ramassage et de messager (prises auprès des PNJ ou des objets du monde, monstres chassés, objets ramassés sur les objets du monde, récoltés sur les cadavres, cuisinés ou distillés (Cooking, Alchemy), achetés chez un marchand ou portés, quête rendue contre la récompense, suites de quêtes suivies) | ✅ tests du moteur + serveur de test, 13 décembre 2026 |

@@ -44,8 +44,10 @@ connexion TCP, dont les envois sont sans effet. Conséquences :
 ## Un tour d'IA (`manager::Manager::tick`)
 
 1. Verrou du monde (comme la boucle de combat d'ArchCore), puis verrou du gestionnaire.
-2. Bots disparus du monde oubliés ; population : une entrée au plus par `SpawnIntervalMs` tant que la
-   population visée n'est pas atteinte ; rotation (un départ par tour au plus) ; invitations de groupe
+2. Bots disparus du monde oubliés ; horaire (`PopulationByHour`) : la population visée devient la part de la
+   référence prévue pour l'heure locale, glissant d'une heure à la suivante (`population::schedule_percent`) ;
+   population : une entrée au plus par `SpawnIntervalMs` tant que la population visée n'est pas atteinte, les
+   bots en trop se déconnectant au calme ; rotation (un départ par tour au plus) ; invitations de groupe
    reçues par des bots acceptées.
 3. Les bots sont répartis en tranches de `BotsPerTick` : chaque tour, une tranche pense. Un bot sans vrai
    joueur à `FarFromPlayersUnits` ne pense qu'un tour sur `FarTickDivisor`.

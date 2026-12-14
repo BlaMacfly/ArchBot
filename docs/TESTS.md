@@ -238,6 +238,10 @@ Kretyth passés humains de niveau 8 : « Test of Suspicion » prise chez Rembran
 0 erreur. Le premier essai a montré que le bot engageait un nouveau monstre avant de récolter : la récolte passe
 désormais avant (le scénario du simulateur ne reproduit pas ce cas).
 
+Population selon l'heure (20 bots, 14 min, `PopulationByHour` à 100 % jusqu'à 02 h puis vers 0 % à 03 h) : la
+population visée passe de 20 à 19, 18, 17 puis 16 à 02h01, 02h04, 02h07 et 02h10 ; à chaque pas un bot au calme se
+déconnecte (Cybrudrun, Kretyth, Hymloshoul, Shithia) ; 288 victoires, 0 erreur. `sim bots` 16/16 ensuite, sans horaire.
+
 Objets cuisinés ou distillés (20 bots, 15 min, puis des essais dirigés) : 3 026 quêtes à la portée des bots. Ozir,
 Huzym et Kretyth (humains, niveau 11, « Show What You've Got » en cours) achètent la laitue, apprennent Collection
 Skill chez Iva, puis Cooking (500 or) et la recette Soup of Attack (500) chez Leona et achètent les Cooking Tools ;

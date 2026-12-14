@@ -94,6 +94,19 @@ ArchBot.PersistCharacters = 1
 
 ArchBot.RotationMinutes = 0
 
+#    ArchBot.PopulationByHour
+#        Population selon l'heure (heure locale du serveur) : 24 pourcentages
+#        de la population de référence (InitialPopulation, ou /bot population n),
+#        de 0 h à 23 h, séparés par des virgules (0 à 300). La cible glisse d'une
+#        heure à la suivante ; les bots en trop se déconnectent au calme, comme
+#        des joueurs. Vide : population constante. /bot spawn et /bot despawn
+#        recalculent la référence pour que leur effet tienne à cette heure.
+#        Exemple (calme la nuit, pic en soirée) :
+#        "30, 20, 15, 10, 10, 15, 25, 40, 50, 60, 65, 70, 75, 70, 70, 75, 80, 90, 100, 110, 120, 110, 80, 50"
+#        Défaut : ""
+
+ArchBot.PopulationByHour = ""
+
 #    ArchBot.AccountPrefix, ArchBot.NamePrefix
 #        Préfixe des comptes créés pour les bots (un compte par bot, mot de passe
 #        aléatoire) et préfixe ajouté aux noms tirés des personnages.

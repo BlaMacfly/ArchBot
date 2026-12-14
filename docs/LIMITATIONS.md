@@ -77,5 +77,4 @@
 - Enchaînement de plusieurs portails, parchemins de retour.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
-- Rotation jour/nuit de la population, horaires.
 - Mesures de charge intégrées (CPU du processus, mémoire) dans `/bot stats`.

@@ -258,7 +258,8 @@ async fn slash(world: &Arc<World>, st: &mut WorldState, m: &mut Manager, sid: u3
                     done += 1;
                 }
             }
-            m.target_population = m.target_population.max(m.autonomous_count());
+            let target = m.target_population.max(m.autonomous_count());
+            m.retarget(target);
             send_system(st, sid, &format!("{done} bot(s) entré(s) en jeu ({} au total, population visée {}).", m.bots.len(), m.target_population));
         }
         "despawn" if admin => {
@@ -279,15 +280,22 @@ async fn slash(world: &Arc<World>, st: &mut WorldState, m: &mut Manager, sid: u3
             for bsid in victims {
                 m.despawn(world, st, bsid).await;
             }
-            m.target_population = m.target_population.saturating_sub(count).min(m.autonomous_count());
+            let target = m.target_population.saturating_sub(count).min(m.autonomous_count());
+            m.retarget(target);
             send_system(st, sid, &format!("{count} bot(s) sorti(s) du monde ({} restant(s), population visée {}).", m.bots.len(), m.target_population));
         }
         "population" if admin => {
-            let n: usize = args.get(1).and_then(|v| v.parse().ok()).unwrap_or(m.target_population).min(m.cfg.max_bots);
+            let base: usize = args.get(1).and_then(|v| v.parse().ok()).unwrap_or(m.base_population).min(m.cfg.max_bots);
+            m.base_population = base;
+            let n = m.scheduled(base);
             m.target_population = n;
             let surplus = m.autonomous_count().saturating_sub(n);
             let note = if surplus > 0 { format!(" ; {surplus} bot(s) en trop se déconnectent (au calme d'abord)") } else { String::new() };
-            send_system(st, sid, &format!("Population de bots autonomes visée : {n}{note}."));
+            let hour = match m.schedule_now() {
+                Some((pct, h, mi)) => format!(" ({pct:.0} % de {base} selon l'horaire, {h:02}h{mi:02})"),
+                None => String::new(),
+            };
+            send_system(st, sid, &format!("Population de bots autonomes visée : {n}{hour}{note}."));
         }
         "stats" | "spawn" | "despawn" | "population" => {
             send_system(st, sid, &format!("Niveau MJ {} requis pour cette commande.", m.cfg.command_level));

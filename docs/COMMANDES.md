@@ -32,9 +32,9 @@ autre texte reçoit l'aide. Seul le maître d'un compagnon peut lui donner des o
 |---|---|
 | `/bot stats` | Métriques : bots, tours d'IA (dernier, moyenne, EMA, maximum), bots par état, actions exécutées par nature, entrées, sorties, monstres tués, morts, niveaux gagnés, expérience gagnée (64 bits), changements de terrain de chasse, trajets en portail, passages chez le marchand, réparations, quêtes prises, rendues et abandonnées (ramassages et achats de quête parmi les actions, `quest_gather`, `quest_buy` ; achats d'équipement, `gear_buy`), soins d'allié, renforcements, pensées, erreurs |
 | `/bot stats reset` | Remet les métriques à zéro (tests de charge) |
-| `/bot spawn <n>` | Fait entrer n bots tout de suite (réserve, sinon création) ; la population visée suit |
+| `/bot spawn <n>` | Fait entrer n bots tout de suite (réserve, sinon création) ; la population visée suit (avec un horaire, la référence est recalculée pour que ce nombre tienne à cette heure) |
 | `/bot despawn <n>` / `all` / `<nom>` | Sort n bots autonomes (les plus anciens), tous, ou celui nommé |
-| `/bot population <n>` | Population de bots autonomes visée : le gestionnaire en fait entrer (un par `SpawnIntervalMs`) ou fait se déconnecter les bots en trop, comme des joueurs (au calme d'abord, deux par tour ; en combat ou morts après 30 s) |
+| `/bot population <n>` | Population de bots autonomes de référence ; avec `ArchBot.PopulationByHour`, la population visée en est la part prévue pour l'heure (la réponse l'indique). Population visée : le gestionnaire en fait entrer (un par `SpawnIntervalMs`) ou fait se déconnecter les bots en trop, comme des joueurs (au calme d'abord, deux par tour ; en combat ou morts après 30 s) |
 
 Toutes les commandes `/bot` sont consommées par le module : elles n'atteignent ni les commandes MJ
 d'ArchCore ni la discussion.
