@@ -18,9 +18,11 @@
   sur un objet du monde (op 11) et de messager (parler à un PNJ, lui porter l'objet remis au départ) ; l'objet à
   rapporter qui se vend en or chez un marchand (potion, arme, nourriture) est acheté juste avant la remise ; celui qui
   se récolte sur des cadavres (cuir, corne, dent…) est récolté, après l'apprentissage de Collection Skill et l'achat du
-  couteau. 2 998 des 3 235 quêtes de Webzen ; restent hors de portée les objets cuisinés ou distillés (28 quêtes),
-  ceux qu'aucune source ne donne (61) et les flèches et carreaux à prix nul (4) : une suite de quêtes s'arrête à la
-  première de ces étapes. Le bot récolte au niveau de sa compétence (les objets des niveaux plus hauts viennent avec
+  couteau ; celui qui se cuisine ou se distille est fabriqué (compétence, recette et outil achetés, matériaux achetés
+  ou récoltés). 3 026 des 3 235 quêtes de Webzen ; restent hors de portée les objets qu'aucune source ne donne (61)
+  et les flèches et carreaux à prix nul (4) : une suite de quêtes s'arrête à la première de ces étapes. La
+  fabrication vise les recettes de niveau 1 (la compétence monte avec l'usage) ; un échec (30 %) perd les matériaux
+  et le bot les réunit de nouveau. Un membre d'un groupe de bots suit son chef et ne prépare rien pendant le groupe. Le bot récolte au niveau de sa compétence (les objets des niveaux plus hauts viennent avec
   l'expérience de récolte) et garde les matériaux récoltés en trop comme du butin. Les 51 objets du monde qui donnent ou reprennent des
   quêtes (toutes de niveau 28 ou plus) servent comme les PNJ. Un bot
   avancé recommence les suites à leur début (monstres faibles compris). Il choisit le PNJ le plus proche (à vol d'oiseau) qui en propose une de
@@ -74,7 +76,6 @@
 - Choix d'équipement selon les caractéristiques (et non le seul niveau d'objet) ; marchands et réparation pour les compagnons.
 - Enchaînement de plusieurs portails, parchemins de retour.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.
-- Quêtes d'objets cuisinés ou distillés (recettes, matériaux, Cooking et Alchemy).
 - Commandes conversationnelles et pont vers un modèle d'IA local ou distant (facultatif).
 - Rotation jour/nuit de la population, horaires.
 - Mesures de charge intégrées (CPU du processus, mémoire) dans `/bot stats`.

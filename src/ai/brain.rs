@@ -94,6 +94,8 @@ pub struct BrainStats {
     /// Récoltes sur un cadavre pour une quête, et passages pour s'y préparer (compétence, outil).
     pub harvests: u32,
     pub harvest_preps: u32,
+    /// Fabrications lancées pour une quête (réussies ou non).
+    pub crafts: u32,
     /// Soins lancés sur un allié, renforcements lancés (sur soi ou un allié).
     pub ally_heals: u32,
     pub buffs: u32,
@@ -149,6 +151,8 @@ const GATHER_TIME: Duration = Duration::from_secs(5);
 const HARVEST_REACH: f64 = 200.0;
 const HARVEST_TIME: Duration = Duration::from_millis(5600);
 const HARVEST_RETRY: Duration = Duration::from_secs(30);
+/// Entre deux fabrications pour une quête (le serveur répond tout de suite ; le sac se met à jour au tour suivant).
+const CRAFT_EVERY: Duration = Duration::from_secs(3);
 /// Distance au marchand pour commercer (le serveur accepte 600 unités plus sa marge).
 const SHOP_REACH: f64 = 450.0;
 /// Course chez le marchand : durée au plus, puis attente avant la suivante.
@@ -225,6 +229,8 @@ pub struct Brain {
     harvest_tried: Vec<(EntityId, Instant)>,
     /// Lieux de préparation à la récolte déjà visités (jusqu'à quand ne pas y revenir).
     prep_tried: Vec<(Pos, Instant)>,
+    /// Prochaine fabrication permise.
+    next_craft: Option<Instant>,
     /// Soins et renforcements récents (compétence, cible, jusqu'à quand ne pas les relancer).
     support_tries: Vec<(u32, EntityId, Instant)>,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
@@ -321,6 +327,7 @@ impl Brain {
             harvest: None,
             harvest_tried: Vec::new(),
             prep_tried: Vec::new(),
+            next_craft: None,
             support_tries: Vec::new(),
             progress: None,
             rng: StdRng::seed_from_u64(seed),
@@ -475,7 +482,7 @@ impl Brain {
             None => mode,
         };
         format!(
-            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand, {} chez le réparateur et {} pour de l'équipement{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s), {} récolte(s) et {} achat(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
+            "{mode}, état {} ({}), cible {}, {} victoire(s), {} mort(s), {} fuite(s), {} ramassage(s), {} changement(s) de terrain{}, {} trajet(s) en portail, {} passage(s) chez le marchand, {} chez le réparateur et {} pour de l'équipement{}, {} soin(s) d'allié et {} renforcement(s) lancés, {} quête(s) prise(s), {} rendue(s) et {} abandonnée(s), {} ramassage(s), {} récolte(s), {} fabrication(s) et {} achat(s) de quête, {} niveau(x) et {} point(s) d'expérience gagnés",
             self.state,
             self.reason,
             self.target.map(|t| format!("{t:#x}")).unwrap_or_else(|| "aucune".into()),
@@ -497,6 +504,7 @@ impl Brain {
             self.stats.quests_abandoned,
             self.stats.quest_gathers,
             self.stats.harvests,
+            self.stats.crafts,
             self.stats.quest_purchases,
             self.stats.level_ups,
             self.stats.exp_gained
@@ -701,6 +709,15 @@ impl Brain {
         // Récolte d'un cadavre pour une quête, à l'écart du combat : lancement, barre du client, récolte.
         if self.harvest_tick(p, cfg, &mut out) {
             return out;
+        }
+        // Fabrication de l'objet d'une quête, tout en main, sans agresseur.
+        if cfg.quests && matches!(self.mode, Mode::Autonomous) && threat.count == 0 && self.next_craft.is_none_or(|t| now >= t) {
+            if let Some(q) = p.quests.iter().find(|q| q.craft && !q.done) {
+                out.push(Action::CraftForQuest(q.id));
+                self.stats.crafts += 1;
+                self.next_craft = Some(now + CRAFT_EVERY);
+                return out;
+            }
         }
 
         // Progression, à l'écart du combat.
@@ -1041,7 +1058,7 @@ impl Brain {
                 return;
             }
             if self.errand_since.is_some_and(|t| now.saturating_duration_since(t) > ERRAND_TIMEOUT) {
-                self.end_errand(now);
+                self.abandon_errand(now);
             }
         }
         // Au portail de départ, hors combat (le serveur refuse un joueur en combat) : le trajet.
@@ -1333,10 +1350,16 @@ impl Brain {
         }
         let quest_ok = cfg.quests && self.next_quest.is_none_or(|t| p.now >= t);
         let skipped = |id: u32| self.quest_skip.iter().any(|(q, until)| *q == id && p.now < *until);
-        // Quête aux objectifs remplis : la rendre (une place dans le sac pour la récompense).
+        // Quête aux objectifs remplis : la rendre, au PNJ le plus proche (une place dans le sac pour la récompense).
         if quest_ok && p.me.free_slots >= 1 {
-            if let Some(q) = p.quests.iter().find(|q| q.done && q.turn_in.is_some() && !skipped(q.id)) {
-                return Some((q.turn_in.unwrap(), Errand::TurnIn(q.id)));
+            if let Some((q, at)) = p
+                .quests
+                .iter()
+                .filter(|q| q.done && !skipped(q.id))
+                .filter_map(|q| q.turn_in.map(|at| (q, at)))
+                .min_by(|a, b| a.1.dist2d(p.me.pos).total_cmp(&b.1.dist2d(p.me.pos)))
+            {
+                return Some((at, Errand::TurnIn(q.id)));
             }
         }
         if cfg.shopping && self.next_errand.is_none_or(|t| p.now >= t) {
@@ -1367,12 +1390,14 @@ impl Brain {
                 return Some((b.at, Errand::Buy(q.id)));
             }
         }
-        // Objet à récolter sur des cadavres, sans la compétence ou sans l'outil : chez qui les obtenir, de quoi payer.
+        // Objet à récolter ou à fabriquer, sans la compétence, la recette ou l'outil : chez qui les obtenir, de quoi
+        // payer. (Pas de mise de côté de la quête ici : un achat de matériaux pour elle ne bloque pas sa préparation ;
+        // seul le lieu d'une étape manquée attend.)
         if quest_ok && p.me.free_slots >= 1 {
             if let Some((q, b)) = p
                 .quests
                 .iter()
-                .filter(|q| !q.done && !skip_gather(q.id))
+                .filter(|q| !q.done)
                 .filter_map(|q| q.harvest_prep.map(|b| (q, b)))
                 .filter(|(_, b)| !self.prep_tried.iter().any(|(at, until)| at.dist2d(b.at) < SHOP_REACH && p.now < *until))
                 .filter(|(_, b)| p.me.money >= b.cost && b.at.dist2d(p.me.pos) <= cfg.max_travel_units)
@@ -1510,6 +1535,20 @@ impl Brain {
         self.errand_fails = 0;
     }
 
+    /// Course abandonnée (lieu injoignable, trop longue) : une course de quête met sa quête (ou, pour une préparation,
+    /// son lieu) de côté dix minutes, pour que le bot passe à une autre au lieu de la retenter sans fin.
+    fn abandon_errand(&mut self, now: Instant) {
+        if let Some(m) = self.errand {
+            match self.errand_kind {
+                Errand::TakeQuest(id) | Errand::TurnIn(id) => self.quest_skip.push((id, now + QUEST_SKIP)),
+                Errand::Buy(id) | Errand::Gather(id) => self.gather_skip.push((id, now + QUEST_SKIP)),
+                Errand::Prep(_) => self.prep_tried.push((m, now + QUEST_SKIP)),
+                Errand::Shop | Errand::Repair | Errand::Gear => {}
+            }
+        }
+        self.end_errand(now);
+    }
+
     /// Une étape sans chemin ou bloquée : comptée pour la course chez le marchand si elle est en cours (abandonnée au
     /// troisième échec), sinon pour le voyage vers un terrain de chasse.
     fn route_failed(&mut self, now: Instant) {
@@ -1526,7 +1565,7 @@ impl Brain {
         if self.errand.is_some() {
             self.errand_fails += 1;
             if self.errand_fails >= TRAVEL_FAILS {
-                self.end_errand(now);
+                self.abandon_errand(now);
             }
         } else {
             self.travel_failed(now);

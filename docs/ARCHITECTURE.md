@@ -165,6 +165,16 @@ boutique) ; ces monstres comptent comme proies de quête ; `Perception::corpse` 
 bot peut récolter (compétence, outil, classe, objet demandé à son niveau, réservation du serveur). Le cerveau le
 récolte avant d'engager un nouveau monstre, sans agresseur : `HarvestBegin` (lancement de la compétence, qui réserve
 le cadavre), 5,6 s sur place, `HarvestEnd` (AGPMPRODUCT op 2). Un cadavre tenté n'est pas repris avant 30 s.
+Fabrication : l'objet à rapporter qui ne s'achète pas et ne se récolte pas, mais se cuisine ou se distille
+(`product.composes`, recette sans titre, catégorie Cooking ou Alchemy) dont chaque matériau se vend en or ou se
+récolte, rend la quête faisable s'il existe un PNJ de la catégorie (« Cook », « Alchemist ») et un marchand de
+l'outil. `QuestBoard::needs` sépare les matériaux à acheter et à récolter ; `prep` cumule les étapes (Collection
+Skill si un matériau se récolte, compétence de la fabrication et recette au même PNJ, outil) avec leur coût, refusé
+si le niveau du personnage ou de la compétence ne suffit pas. La course `Buy` achète les matériaux manquants, `Prep`
+fait les apprentissages (AGPMEVENTPRODUCT op 0, 2 puis 4 pour la recette), la récolte suit ; quand
+`QuestView::craft` est vrai (tout est réuni), le cerveau envoie `CraftForQuest` toutes les 3 s au plus, hors danger :
+AGPMPRODUCT op 0 { compétence, recette }, comme la fenêtre du client. Une quête remplie se rend au PNJ le plus
+proche ; une course de quête abandonnée met sa quête (ou le lieu de sa préparation) de côté dix minutes.
 
 **Marchands** (`ArchBot.Shopping`, `archcore/merchant.rs`). L'adaptateur recense au premier tour les PNJ dont la
 boutique vend une potion de vie (au prix en or seul) et un point praticable où les aborder ; il propose à chaque bot

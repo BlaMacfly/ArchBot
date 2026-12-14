@@ -728,7 +728,7 @@ fn quete_de_ramassage_sur_un_objet_du_monde() {
     assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; actions : {:?}", brain.stats, sim.actions);
     assert_eq!(brain.stats.quest_gathers, 3, "un ramassage par objet");
     assert_eq!(sim.actions.get("quest_gather").copied(), Some(3));
-    assert!(brain.status_line().contains("3 ramassage(s), 0 récolte(s) et 0 achat(s) de quête"));
+    assert!(brain.status_line().contains("3 ramassage(s), 0 récolte(s), 0 fabrication(s) et 0 achat(s) de quête"));
 }
 
 /// Ramassage refusé par le serveur (objet introuvable) : douze essais, puis l'objet est laissé de côté.
@@ -808,6 +808,58 @@ fn objet_de_quete_recolte_sur_les_cadavres() {
     assert_eq!(sim.actions.get("harvest_prep").copied().unwrap_or(0), 0, "{:?}", sim.actions);
     assert_eq!(sim.actions.get("harvest").copied().unwrap_or(0), 0, "{:?}", sim.actions);
     assert_eq!(sim.quests_done, 0);
+}
+
+/// Deux quêtes remplies : la plus proche est rendue d'abord, même si l'autre vient avant dans le journal (son PNJ,
+/// loin, peut être injoignable).
+#[test]
+fn quete_remplie_rendue_au_plus_proche() {
+    let mut sim = monde_aux_quetes();
+    let far = Pos::new(40_000.0, 0.0, 0.0);
+    let near = Pos::new(-1500.0, 0.0, 800.0);
+    sim.quests.push(SimQuest { id: 61, turn_in: far, ..Default::default() });
+    sim.quests.push(SimQuest { id: 62, turn_in: near, ..Default::default() });
+    let mut brain = Brain::new(74);
+    sim.run(&mut brain, &cfg(), 40.0, 0.5);
+    assert_eq!(sim.quests_done, 1, "{:?}", sim.actions);
+    assert!(sim.quests.iter().any(|q| q.id == 61) && !sim.quests.iter().any(|q| q.id == 62));
+}
+
+/// Quête dont l'objet se fabrique : un matériau acheté, compétence, recette et outils, deux matériaux récoltés sur
+/// les monstres tués, la fabrication, enfin la remise. L'achat du matériau ne retarde pas la préparation (la quête
+/// rendue en moins de dix minutes).
+#[test]
+fn objet_de_quete_fabrique() {
+    let giver = Pos::new(-2000.0, 0.0, 0.0);
+    let area = Pos::new(-1500.0, 0.0, 1200.0);
+    let mut sim = monde_aux_quetes();
+    let mobs: Vec<EntityId> = (0..3).map(|i| 0x5000_0900 + i).collect();
+    for (i, id) in mobs.iter().enumerate() {
+        sim.mobs.push(Mob::new(*id, Pos::new(-1500.0 + 300.0 * i as f32, 0.0, 1200.0), 3, 40, 2));
+    }
+    sim.respawn_secs = Some(3.0);
+    sim.quest_offer = Some(QuestOffer { id: 7, giver });
+    sim.quest_template = Some(SimQuest {
+        id: 7,
+        area,
+        harvest_need: 2,
+        harvest_mobs: mobs,
+        craft_need: 1,
+        prep_at: Pos::new(-2000.0, 0.0, -5000.0),
+        prep_cost: 900,
+        buy_need: 1,
+        buy_at: Pos::new(-2500.0, 0.0, -1000.0),
+        buy_cost: 60,
+        turn_in: giver,
+        ..Default::default()
+    });
+    let mut brain = Brain::new(73);
+    sim.run(&mut brain, &cfg(), 500.0, 0.5);
+    assert_eq!(sim.quests_done, 1, "quête rendue : {:?} ; actions : {:?}", brain.stats, sim.actions);
+    assert_eq!(sim.actions.get("harvest_prep").copied(), Some(1), "{:?}", sim.actions);
+    assert_eq!(sim.actions.get("quest_craft").copied(), Some(1), "{:?}", sim.actions);
+    assert_eq!(sim.actions.get("quest_buy").copied(), Some(1), "{:?}", sim.actions);
+    assert!(brain.status_line().contains("2 récolte(s), 1 fabrication(s)"), "{}", brain.status_line());
 }
 
 /// Un marchand vend une pièce meilleure que celle portée : le bot y va (à 7000 unités), l'achète et la porte, une

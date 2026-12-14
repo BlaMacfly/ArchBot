@@ -150,8 +150,14 @@ pub fn junk(ctx: &WorldCtx, st: &WorldState, sid: u32) -> Vec<u32> {
             if d.cash != 0 || d.event_item || ctx.catalog.quest_items.contains_key(&it.tid) {
                 return false;
             }
-            // Objet qu'une quête en cours demande (acheté pour elle, par exemple) : gardé.
-            if p.quests.active.iter().filter_map(|a| ctx.quests.get(a.tid)).any(|t| t.item.is_some_and(|(item, _)| item == it.tid)) {
+            // Objet qu'une quête en cours demande (acheté pour elle, par exemple), matériau de sa recette, outil de
+            // production : gardé.
+            if p.quests.active.iter().filter_map(|a| ctx.quests.get(a.tid)).any(|t| {
+                t.item.is_some_and(|(item, _)| item == it.tid || ctx.product.composes.get(&item).is_some_and(|c| c.materials.iter().any(|(m, _)| *m == it.tid)))
+            }) {
+                return false;
+            }
+            if ctx.product.tools.values().any(|t| *t == it.tid) {
                 return false;
             }
             if item_lock::is_locked(st, sid, it.iid) || trade::is_offered(st, sid, it.iid) {

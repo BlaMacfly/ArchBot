@@ -404,9 +404,11 @@ pub struct QuestView {
     pub gather: Option<Pos>,
     /// Le reste rempli, objet à rapporter vendu en boutique : où l'acheter et ce qu'il coûtera au plus.
     pub purchase: Option<QuestPurchase>,
-    /// Objet à rapporter qui se récolte sur des cadavres, sans compétence de récolte ou sans son outil : où les
-    /// obtenir (PNJ qui enseigne la récolte, puis marchand qui vend l'outil) et ce qu'il en coûtera au plus.
+    /// Objet à rapporter qui se récolte sur des cadavres ou se fabrique, sans la compétence, la recette ou l'outil
+    /// qu'il faut : où les obtenir (PNJ de production, puis marchand de l'outil) et ce qu'il en coûtera au plus.
     pub harvest_prep: Option<QuestPurchase>,
+    /// Objet à rapporter à fabriquer, tout en main (matériaux, compétence, recette, outil) : le fabriquer.
+    pub craft: bool,
 }
 
 /// Achat d'un objet de quête : marchand qui le vend (où l'aborder) et coût prévu, taxe comprise.
@@ -543,6 +545,8 @@ pub enum Action {
     HarvestBegin(EntityId),
     /// La barre de récolte écoulée : récolter le cadavre.
     HarvestEnd(EntityId),
+    /// Fabriquer l'objet que demande la quête (cuisine, alchimie).
+    CraftForQuest(u32),
     /// Trace pour le journal de l'hôte (mode debug).
     Note(String),
 }
@@ -577,6 +581,7 @@ impl Action {
             Action::PrepareHarvest(_) => "harvest_prep",
             Action::HarvestBegin(_) => "harvest",
             Action::HarvestEnd(_) => "harvest_end",
+            Action::CraftForQuest(_) => "quest_craft",
             Action::Note(_) => "note",
         }
     }

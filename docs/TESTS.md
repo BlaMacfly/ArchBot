@@ -238,6 +238,17 @@ Kretyth passés humains de niveau 8 : « Test of Suspicion » prise chez Rembran
 0 erreur. Le premier essai a montré que le bot engageait un nouveau monstre avant de récolter : la récolte passe
 désormais avant (le scénario du simulateur ne reproduit pas ce cas).
 
+Objets cuisinés ou distillés (20 bots, 15 min, puis des essais dirigés) : 3 026 quêtes à la portée des bots. Ozir,
+Huzym et Kretyth (humains, niveau 11, « Show What You've Got » en cours) achètent la laitue, apprennent Collection
+Skill chez Iva, puis Cooking (500 or) et la recette Soup of Attack (500) chez Leona et achètent les Cooking Tools ;
+Peban et Zeidrirn (niveau 15, « Making Potion ») apprennent Alchemy (1000) et la recette Deer Potion (500) chez Jeriad
+et achètent l'Alchemy Cauldron. Les monstres des matériaux étant à 20 000 – 30 000 unités, les matériaux ont été
+donnés à Ozir et Peban pour la suite : Soup of Attack cuisinée et quête rendue par Ozir à Leona, Deer Potion
+distillée par Peban ; Zeidrirn récolte lui-même ses matériaux (deux échecs de fabrication à 70 %). Peban ne rendait
+pas sa quête : une autre quête remplie plus ancienne, au PNJ injoignable, passait toujours avant ; corrigé (remise
+au plus proche, course abandonnée mise de côté), Peban rend alors « Making Potion » à Jeriad. 0 erreur ;
+`sim bots` 16 PASS sur 16.
+
 `cargo test --workspace` dans ArchCore `6b1bf96` patché : 366 tests du serveur (dont 1 de l'adaptateur :
 expérience cumulée en 64 bits) et 11 d'`archcore-net` passent, plus les 48 d'ArchBot compilés dans l'espace de
 travail.

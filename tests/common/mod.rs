@@ -262,15 +262,18 @@ impl Sim {
             .quests
             .iter()
             .map(|q| {
-                let rest = q.kills >= q.need && q.gathered >= q.gather_need && q.harvested >= q.harvest_need;
+                let rest = q.kills >= q.need && q.gathered >= q.gather_need && q.harvested >= q.harvest_need && q.crafted >= q.craft_need;
+                // Objet fabriqué : l'achat porte sur un matériau, proposé dès le début et requis pour fabriquer.
+                let crafting = q.craft_need > 0;
                 QuestView {
                     id: q.id,
-                    done: rest && q.bought >= q.buy_need,
+                    done: rest && (crafting || q.bought >= q.buy_need),
                     turn_in: Some(q.turn_in),
                     area: (q.kills < q.need || q.harvested < q.harvest_need).then_some(q.area),
                     gather: (q.gathered < q.gather_need).then_some(q.gather_at),
-                    purchase: (rest && q.bought < q.buy_need).then_some(QuestPurchase { at: q.buy_at, cost: q.buy_cost }),
-                    harvest_prep: (q.harvested < q.harvest_need && !q.prepared).then_some(QuestPurchase { at: q.prep_at, cost: q.prep_cost }),
+                    purchase: ((rest || crafting && q.crafted < q.craft_need) && q.bought < q.buy_need).then_some(QuestPurchase { at: q.buy_at, cost: q.buy_cost }),
+                    harvest_prep: ((q.harvested < q.harvest_need || q.crafted < q.craft_need) && !q.prepared).then_some(QuestPurchase { at: q.prep_at, cost: q.prep_cost }),
+                    craft: q.prepared && q.harvested >= q.harvest_need && q.bought >= q.buy_need && q.crafted < q.craft_need,
                 }
             })
             .collect();
@@ -410,7 +413,7 @@ impl Sim {
                     }
                 }
                 Action::CompleteQuest(id) => {
-                    if let Some(i) = self.quests.iter().position(|q| q.id == *id && q.kills >= q.need && q.gathered >= q.gather_need && q.harvested >= q.harvest_need && q.bought >= q.buy_need && q.turn_in.dist2d(self.me.pos) <= 650.0) {
+                    if let Some(i) = self.quests.iter().position(|q| q.id == *id && q.kills >= q.need && q.gathered >= q.gather_need && q.harvested >= q.harvest_need && q.crafted >= q.craft_need && (q.craft_need > 0 || q.bought >= q.buy_need) && q.turn_in.dist2d(self.me.pos) <= 650.0) {
                         self.quests.remove(i);
                         self.quests_done += 1;
                         self.quest_offer = None;
@@ -429,6 +432,12 @@ impl Sim {
                     if let Some(q) = self.quests.iter_mut().find(|q| q.id == *id && !q.prepared && q.prep_at.dist2d(pos) <= 650.0 && money >= q.prep_cost) {
                         q.prepared = true;
                         self.me.money -= q.prep_cost;
+                    }
+                }
+                Action::CraftForQuest(id) => {
+                    // Comme le serveur : préparé, matériaux réunis (les récoltes), une fabrication réussie.
+                    if let Some(q) = self.quests.iter_mut().find(|q| q.id == *id && q.prepared && q.harvested >= q.harvest_need && q.bought >= q.buy_need && q.crafted < q.craft_need) {
+                        q.crafted += 1;
                     }
                 }
                 Action::HarvestBegin(c) => {
@@ -688,6 +697,10 @@ pub struct SimQuest {
     pub prep_at: Pos,
     pub prep_cost: u64,
     pub prepared: bool,
+    /// Objet à fabriquer `craft_need` fois (une fabrication réussie chacune), les récoltes faites et la préparation
+    /// faite.
+    pub craft_need: u32,
+    pub crafted: u32,
     pub mobs: Vec<EntityId>,
     pub turn_in: Pos,
     pub area: Pos,

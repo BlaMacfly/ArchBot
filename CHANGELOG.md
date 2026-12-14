@@ -1,5 +1,28 @@
 # Journal des versions
 
+## Non publié — 2026-12-13 (objets cuisinés ou distillés)
+
+- **Objets de quête fabriqués** : l'objet à rapporter qui ne s'achète pas et ne se récolte pas, mais se cuisine
+  (Cooking) ou se distille (Alchemy) avec une recette sans titre dont chaque matériau se récolte ou se vend en or,
+  rend la quête faisable : 28 quêtes de plus, 3 026 à la portée des bots. Le bot achète les matériaux vendus, apprend
+  Collection Skill si un matériau se récolte, puis la compétence de la fabrication et sa recette chez le PNJ « Cook »
+  ou « Alchemist » (AGPMEVENTPRODUCT op 0, 2 et 4), achète l'outil (Cooking Tools, Alchemy Cauldron), récolte les
+  matériaux sur les cadavres et fabrique l'objet comme la fenêtre du client (AGPMPRODUCT op 0). Recette, niveau,
+  outil, matériaux et réussite (70 %, matériaux perdus en cas d'échec) restent ceux d'ArchCore ; le bot recommence
+  tant qu'il manque l'objet. Seules les recettes de niveau 1 sont visées (la compétence n'a pas encore monté).
+- Matériaux de la recette et outils de production gardés (jamais revendus). Fabrications comptées dans le statut du
+  bot et dans `/bot stats` (`quest_craft`).
+- **Corrigé** : un achat pour une quête (ici un matériau) mettait la quête de côté dix minutes et bloquait aussi sa
+  préparation ; la préparation ne dépend plus que de son propre lieu.
+- **Corrigé** : avec plusieurs quêtes remplies, le bot rendait toujours la première du journal, même si son PNJ était
+  injoignable, et la retentait sans fin ; il rend désormais la plus proche, et une course de quête abandonnée (lieu
+  injoignable, trop longue) met sa quête de côté dix minutes.
+- Vérifié : ArchBot 84 tests (2 scénarios de plus, le premier renforcé), ArchCore patché 422 tests, `sim bots` 16/16 ;
+  essai dirigé : Ozir, Kretyth et Huzym (humains, niveau 11) préparés chez Iva et Leona, Soup of Attack cuisinée et
+  « Show What You've Got » rendue par Ozir ; Peban et Zeidrirn (niveau 15) préparés chez Iva et Jeriad, Deer Potion
+  distillée et « Making Potion » rendue par Peban, Zeidrirn récoltant lui-même ses matériaux (deux échecs à 70 %) ;
+  0 erreur.
+
 ## Non publié — 2026-12-13 (récolte sur les cadavres)
 
 - **Objets de quête récoltés** : l'objet à rapporter qui ne vient pas de la quête et ne se vend pas en or, mais se
