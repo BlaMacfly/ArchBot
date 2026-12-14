@@ -258,6 +258,11 @@ sang → Derivel → Laplesia → Old Tent Village, 1700 + 3400 + 2900 pièces t
 quatre secondes et chasse à l'arrivée (Red Eyeball, Deer, Green Mold) ; 545 victoires en tout, 0 erreur. `sim bots`
 16/16 ensuite.
 
+Caractéristiques selon la classe (15 décembre 2026, 20 bots, 10 min) : 38 changements d'équipement, chacun un gain
+(par exemple « Huzym s'équipe (partie 10, …, valeur +4.8) », puis +2.1 et +0.9 sur la même partie), aucune pièce
+remise après avoir été ôtée ; 5 achats d'équipement (Mace chez Shorty, Light Crossbow chez Shakil, Ascetic's
+Breastplate et Culet chez Clyff) ; 0 erreur. `sim bots` 18/18.
+
 Pont Claude (14 décembre 2026, aucune clé sur le poste : fausse API locale sur 127.0.0.1, `ArchBot.Claude.BaseUrl`).
 `sim bots` 18/18 : le compagnon Geidrond (chevalier humain, niveau 6) chuchote la réponse de la fausse API au
 message libre ; la requête reçue porte `x-api-key`, `anthropic-version: 2026-10-21`, la bêta de repli,

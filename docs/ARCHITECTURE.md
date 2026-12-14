@@ -214,7 +214,9 @@ vend en or des pièces d'équipement (ni montures ni armes montées). Une pièce
 porter et qu'elle vaut plus que tout ce qu'elle ôterait (l'occupant de sa partie, l'autre main pour une arme à deux
 mains) : `archbot::gear::better` additionne dégâts moyens par seconde (la vitesse d'attaque compte les coups par
 minute), défenses physique et héroïque, moitié des défenses élémentaires, esquive, blocage, un cinquième des PV et de
-la précision, trois points par caractéristique en plus ; à valeur égale, le niveau d'objet départage (bijoux sans
+la précision, et les caractéristiques en plus pesées selon la classe du porteur (`gear::stat_weights` : dégâts moyens
+qu'un point ajoute à chaque coup dans `combat::Attacker::damage_range` d'ArchCore — force 0,342 au corps à corps,
+dextérité 0,228 et force 0,114 au tir, intelligence 0,41 en magie, constitution et sagesse 0) ; à valeur égale, le niveau d'objet départage (bijoux sans
 caractéristique de base). La même règle sert à porter le butin (`EquipUpgrades`) et à ne pas vendre une pièce
 meilleure. Pour chaque bot autonome, refait chaque minute : le marchand le plus proche qui en vend une
 payable avec la moitié de sa bourse (`Perception::gear`). `Action::BuyGear` rejoue la boutique (0x32) et achète au

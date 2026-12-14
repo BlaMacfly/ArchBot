@@ -1,5 +1,15 @@
 # Journal des versions
 
+## Non publié — 2026-12-15 (caractéristiques selon la classe)
+
+- **Valeur de l'équipement selon la classe** : les caractéristiques en plus d'une pièce (anneaux, colliers…) ne valent
+  plus trois points chacune quelle que soit la classe ; elles valent les dégâts moyens qu'un point ajoute à chaque
+  coup dans la formule d'ArchCore (`combat::Attacker::damage_range`) : force 0,342 au corps à corps, dextérité 0,228
+  et force 0,114 au tir, intelligence 0,41 en magie. La constitution et la sagesse n'entrent dans aucune formule
+  d'ArchCore : elles ne comptent pas (le niveau d'objet départage). Un mage préfère donc un anneau d'intelligence, un
+  guerrier un anneau de force (`gear::stat_weights`, `ItemStats::stat_bonus` par caractéristique et `wearer`).
+- Tests : 102 tests ArchBot (`caracteristiques_selon_la_classe`).
+
 ## Non publié — 2026-12-14 (pont vers l'API Claude)
 
 - **Réponses en langage naturel** (`ArchBot.Claude.*`, désactivé par défaut) : un chuchotement qui n'est pas une

@@ -10,8 +10,10 @@
   mieux que celles qu'il porte (deux au plus par passage, la moitié de sa bourse au plus, un passage tous les quarts
   d'heure) ; il n'achète pas de parchemins. La valeur d'une pièce (`archbot::gear`) vient de ses caractéristiques de
   base (dégâts par seconde, défenses, PV, précision, esquive, blocage, caractéristiques en plus), avec des poids
-  choisis pour ArchBot ; les options tirées à la création de l'objet, les sockets et le renforcement ne comptent pas,
-  ni l'intérêt d'une caractéristique pour la classe (force et intelligence valent autant). Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
+  choisis pour ArchBot ; les options tirées à la création de l'objet, les sockets et le renforcement ne comptent pas.
+  Les caractéristiques en plus sont pesées selon la classe par les dégâts qu'elles ajoutent dans la formule d'ArchCore
+  (force au corps à corps, dextérité puis force au tir, intelligence en magie) ; la constitution et la sagesse, qui
+  n'entrent dans aucune formule d'ArchCore, ne comptent pas. Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
   pied, sans portail. Les compagnons n'y vont pas. Un archer sans munitions va jusqu'au marchand qui en vend
   le plus proche, jusqu'à trois fois `MaxTravelUnits` ; plus loin, ou sans de quoi en payer cent, il ne chasse plus :
   il fuit qui l'attaque et explore. Les flèches et carreaux coûtent 0,1 pièce dans les données ; ArchCore importe ce
@@ -82,7 +84,7 @@
 
 ## Fonctionnalités futures
 
-- Options tirées, sockets et poids des caractéristiques selon la classe dans la valeur de l'équipement ; marchands et réparation pour les compagnons.
+- Options tirées et sockets dans la valeur de l'équipement ; marchands et réparation pour les compagnons.
 - Recettes au-dessus du niveau 5 de compétence ; parchemins de destination fixe (« Tullan Passport »…), absents des
   boutiques et du butin.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.

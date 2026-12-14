@@ -45,8 +45,13 @@ fn piece(e: &crate::world::items::EquipData) -> bool {
     e.kind != equipment::KIND_MOUNT && e.part != equipment::part::RIDE && e.part != equipment::part::LANCER
 }
 
-/// Caractéristiques de base d'une pièce, pour `archbot::gear`.
-pub fn stats(e: &crate::world::items::EquipData) -> ItemStats {
+/// Classe du personnage, pour peser les caractéristiques des pièces.
+pub fn wearer(p: &Player) -> archbot::ClassKind {
+    archbot::ClassKind::from_archlord(p.factors.ftype[2])
+}
+
+/// Caractéristiques de base d'une pièce vue par un porteur de classe `class`, pour `archbot::gear`.
+pub fn stats(e: &crate::world::items::EquipData, class: archbot::ClassKind) -> ItemStats {
     let elem = e.spirit_damage.iter().fold((0, 0), |a, d| (a.0 + d.0, a.1 + d.1));
     ItemStats {
         level: e.level,
@@ -61,7 +66,8 @@ pub fn stats(e: &crate::world::items::EquipData) -> ItemStats {
         ar: e.ar,
         pdr: e.pdr,
         block: e.block_rate,
-        stat_bonus: e.stat_bonus.iter().sum(),
+        stat_bonus: e.stat_bonus,
+        wearer: class,
     }
 }
 
@@ -71,19 +77,19 @@ pub fn replaced(ctx: &WorldCtx, p: &Player, e: &crate::world::items::EquipData) 
     equipment::displaced(&p.inventory, &ctx.catalog, e, at)
         .iter()
         .filter_map(|part| p.inventory.equipment.get(part))
-        .filter_map(|w| ctx.catalog.get(w.tid).and_then(|d| d.equip.as_ref()).map(stats))
+        .filter_map(|w| ctx.catalog.get(w.tid).and_then(|d| d.equip.as_ref()).map(|e| stats(e, wearer(p))))
         .collect()
 }
 
 /// `e` est permise au personnage et vaut mieux que ce qu'elle ôterait.
 pub fn upgrade(ctx: &WorldCtx, p: &Player, e: &crate::world::items::EquipData) -> bool {
     let f = &p.factors;
-    piece(e) && equipment::check(e, f.status[7] as i64, f.ftype[0] as i64, f.ftype[2] as i64, f.ftype[1] as i64).is_ok() && archbot::gear::better(&stats(e), &replaced(ctx, p, e))
+    piece(e) && equipment::check(e, f.status[7] as i64, f.ftype[0] as i64, f.ftype[2] as i64, f.ftype[1] as i64).is_ok() && archbot::gear::better(&stats(e, wearer(p)), &replaced(ctx, p, e))
 }
 
 /// Gain de valeur de `e` sur ce qu'elle ôterait.
 pub fn gain(ctx: &WorldCtx, p: &Player, e: &crate::world::items::EquipData) -> f64 {
-    archbot::gear::gain(&stats(e), &replaced(ctx, p, e))
+    archbot::gear::gain(&stats(e, wearer(p)), &replaced(ctx, p, e))
 }
 
 /// Pièces à acheter parmi `items` avec `budget` : les plus grands gains de valeur d'abord (puis niveau d'objet le plus
