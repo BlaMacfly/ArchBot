@@ -1,5 +1,19 @@
 # Journal des versions
 
+## Non publié — 2026-12-15 (courses des compagnons)
+
+- **Courses des compagnons** (`ArchBot.CompanionErrands`, 1 par défaut) : un compagnon qui suit son maître va chez
+  le marchand (potions, munitions, vente du butin) ou chez le réparateur, aux mêmes seuils qu'un bot autonome,
+  quand la boutique est à 3000 unités de son maître (en ville) ; il revient ensuite le suivre. Course abandonnée si
+  le maître s'éloigne de la boutique, disparaît ou meurt, ou au bout de 3 min. L'hôte ne lui propose que les
+  boutiques proches, revues toutes les 15 s. Les suiveurs d'un groupe de bots en profitent quand leur chef passe
+  près d'une boutique : un suiveur en course n'est plus renvoyé du groupe (« chef hors de vue », « plus de
+  potions », « sac plein »), et il a jusqu'à 6000 unités pour rejoindre son chef.
+- **Correctif** : `ArchBot.TravelScrolls` manquait à la liste des clés connues (avertissement « clé inconnue » au
+  démarrage alors que la valeur était lue).
+- Tests : 103 tests ArchBot (`compagnon_fait_ses_courses_pres_de_son_maitre`) ; `sim bots … companion` passe
+  maintenant le joueur en ville et vérifie la course du compagnon chez le marchand.
+
 ## Non publié — 2026-12-15 (caractéristiques selon la classe)
 
 - **Valeur de l'équipement selon la classe** : les caractéristiques en plus d'une pièce (anneaux, colliers…) ne valent

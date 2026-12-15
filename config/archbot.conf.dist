@@ -273,6 +273,16 @@ ArchBot.Repairs = 1
 
 ArchBot.RepairBelowPercent = 20
 
+#    ArchBot.CompanionErrands
+#        1 : un compagnon qui suit son maître va chez le marchand (potions,
+#        munitions, vente du butin) ou chez le réparateur, aux mêmes seuils
+#        qu'un bot autonome, quand la boutique est à 3000 unités de son maître
+#        au plus (en ville), puis revient le suivre. Il ne voyage jamais loin
+#        de son maître : la course est abandonnée si celui-ci s'en va.
+#        Défaut : 1
+
+ArchBot.CompanionErrands = 1
+
 #    ArchBot.HealAllies
 #        1 : un bot soigne les membres de son groupe (et le maître d'un
 #        compagnon) avec ses compétences de soin « sur un ami » ou de groupe,

@@ -42,6 +42,7 @@ signalée ; tout est écrit dans le journal du serveur. Chaque clé est lue par 
 | `ArchBot.BotPartyMinutes` | 30 | 5 à 240 | Durée d'un groupe de bots ; un bot sorti d'un groupe reste seul aussi longtemps |
 | `ArchBot.BuyGear` | 1 | 0, 1 | Un bot autonome achète chez les marchands d'armes et d'armures les pièces qui valent mieux que les siennes, d'après leurs caractéristiques (deux au plus par passage, la moitié de sa bourse au plus, un passage par quart d'heure) |
 | `ArchBot.TravelScrolls` | 1 | 0, 1 | Pour une course à plus de 15 000 unités dont le village est au moins trois fois plus près, un bot autonome lit un parchemin tombé des monstres : un aller-retour (« Roundtrip Passport ») s'il chasse là, puis revient à son terrain par son retour ; sinon un retour au village (« Passport ») |
+| `ArchBot.CompanionErrands` | 1 | 0, 1 | Un compagnon qui suit son maître va chez le marchand (potions, munitions, vente du butin) ou chez le réparateur, aux mêmes seuils qu'un bot autonome, quand la boutique est à 3000 unités de son maître au plus (en ville), puis revient le suivre ; course abandonnée si le maître s'en va. |
 | `ArchBot.Repairs` | 1 | 0, 1 | Un bot autonome à l'équipement porté usé va le faire réparer (forgeron, éleveur) |
 | `ArchBot.RepairBelowPercent` | 20 | 1–90 | Durabilité restante (pour cent) d'un objet porté sous laquelle il y va (le client avertit sous 21 %) |
 | `ArchBot.HealAllies` | 1 | 0, 1 | Soigner les membres de son groupe et le maître d'un compagnon (et leur donner ses renforcements avec `Buffs`) |

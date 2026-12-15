@@ -371,6 +371,16 @@ impl Manager {
                 Some(e) => (e.home, e.brain.companion().map(|c| c.master)),
                 None => continue,
             };
+            // Compagnon : marchand et réparateur proches seulement (`ArchBot.CompanionErrands`), refaits toutes les 15 s
+            // (il se déplace avec son maître).
+            if let (Some(e), Some(pl)) = (self.bots.get_mut(&sid), st.players.get(&sid)) {
+                if master.is_some() && self.cfg.companion_errands && e.grounds_for.is_none_or(|(lv, at)| lv != pl.ch.level || now.duration_since(at) >= Duration::from_secs(15)) {
+                    let reach = archbot::ai::brain::COMPANION_SHOP_RANGE * 1.5;
+                    e.merchant = self.merchants.as_ref().and_then(|m| m.for_player(&world.ctx, pl, reach));
+                    e.repairer = self.repairers.as_ref().and_then(|r| r.nearest(perception::to_pos(pl.ch.pos()), reach));
+                    e.grounds_for = Some((pl.ch.level, now));
+                }
+            }
             // Terrains de chasse de son niveau (bots autonomes), refaits à chaque niveau gagné et chaque minute.
             if let (Some(e), Some(pl)) = (self.bots.get_mut(&sid), st.players.get(&sid)) {
                 if master.is_none() && e.grounds_for.is_none_or(|(lv, at)| lv != pl.ch.level || now.duration_since(at) >= Duration::from_secs(60)) {
@@ -390,6 +400,10 @@ impl Manager {
             }
             let actions = {
                 let Some(mut p) = perception::build(&world.ctx, st, sid, home, master, &self.cfg, now, &terrain) else { continue };
+                if master.is_some() && self.cfg.companion_errands {
+                    p.merchant = self.bots.get(&sid).and_then(|e| e.merchant);
+                    p.repairer = self.bots.get(&sid).and_then(|e| e.repairer);
+                }
                 if master.is_none() {
                     p.hunting_grounds = self.bots.get(&sid).map(|e| e.grounds.clone()).unwrap_or_default();
                     p.merchant = self.bots.get(&sid).and_then(|e| e.merchant);

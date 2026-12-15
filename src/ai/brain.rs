@@ -167,6 +167,11 @@ const SHOP_REACH: f64 = 450.0;
 /// Course chez le marchand : durée au plus, puis attente avant la suivante.
 const ERRAND_TIMEOUT: Duration = Duration::from_secs(600);
 const ERRAND_COOLDOWN: Duration = Duration::from_secs(300);
+/// Course d'un compagnon : la boutique est à cette distance de son maître au plus (le maître est en ville), et à une
+/// fois et demie de lui-même.
+pub const COMPANION_SHOP_RANGE: f64 = 3000.0;
+/// Course d'un compagnon abandonnée au-delà (il retourne suivre son maître).
+const COMPANION_ERRAND_TIMEOUT: Duration = Duration::from_secs(180);
 /// Entre deux achats d'équipement (réussis ou non) : le temps de gagner de quoi en payer d'autres.
 const GEAR_COOLDOWN: Duration = Duration::from_secs(900);
 const RESURRECT_RETRY: Duration = Duration::from_secs(5);
@@ -805,7 +810,7 @@ impl Brain {
 
         // Comportement du mode.
         match &self.mode {
-            Mode::Companion(_) => self.companion_tick(p, &mut out),
+            Mode::Companion(_) => self.companion_tick(p, cfg, &mut out),
             Mode::Autonomous => self.explore_tick(p, cfg, &mut out),
         }
         out
@@ -962,8 +967,12 @@ impl Brain {
         }
     }
 
-    fn companion_tick(&mut self, p: &Perception, out: &mut Vec<Action>) {
+    fn companion_tick(&mut self, p: &Perception, cfg: &BotConfig, out: &mut Vec<Action>) {
         let now = p.now;
+        if self.errand.is_some() {
+            self.companion_errand_tick(p, cfg, out);
+            return;
+        }
         let Mode::Companion(c) = &self.mode else { return };
         let Some(master) = &p.master else {
             // Maître hors de vue : on attend.
@@ -1003,6 +1012,62 @@ impl Brain {
         }
     }
 
+    /// Course d'un compagnon en cours : marche jusqu'à la boutique, achat ou réparation, puis il retourne suivre son
+    /// maître. Abandonnée si le maître s'éloigne de la boutique, disparaît, ou au bout de `COMPANION_ERRAND_TIMEOUT`.
+    fn companion_errand_tick(&mut self, p: &Perception, cfg: &BotConfig, out: &mut Vec<Action>) {
+        let now = p.now;
+        let Some(at) = self.errand else { return };
+        let master_left = p.master.as_ref().is_none_or(|m| m.dead || m.pos.dist2d(at) > COMPANION_SHOP_RANGE * 1.5);
+        if master_left || self.errand_since.is_some_and(|t| now.saturating_duration_since(t) > COMPANION_ERRAND_TIMEOUT) {
+            self.abandon_errand(now);
+            self.nav.clear();
+            self.enter(BotState::Idle, now, "errand dropped");
+            return;
+        }
+        let kind = self.errand_kind;
+        if p.me.pos.dist2d(at) <= SHOP_REACH {
+            if p.me.moving() {
+                out.push(Action::Stop);
+            }
+            match kind {
+                Errand::Shop => {
+                    out.push(shop_order(p, cfg));
+                    self.stats.shop_visits += 1;
+                }
+                Errand::Repair => {
+                    out.push(Action::Repair);
+                    self.stats.repairs += 1;
+                }
+                _ => {}
+            }
+            self.end_errand(now);
+            self.nav.clear();
+            self.enter(BotState::Idle, now, if kind == Errand::Repair { "repaired" } else { "shopped" });
+            return;
+        }
+        if self.state != BotState::Exploring || self.nav.goal().is_none_or(|g| g.dist2d(at) > ARRIVAL_TOLERANCE) {
+            if !self.nav.set_goal(p.terrain, p.me.pos, at, now) {
+                self.route_failed(now);
+                return;
+            }
+            self.enter(BotState::Exploring, now, kind.reason());
+        }
+        match self.nav.step(p.terrain, p.me.pos, p.me.dest, now) {
+            NavStep::Move(wp) => out.push(Action::MoveTo(wp)),
+            NavStep::Continue => {}
+            // Au bout du chemin sans être à portée de la boutique : un nouveau chemin au tour suivant.
+            NavStep::Arrived | NavStep::Idle => self.nav.clear(),
+            NavStep::Stuck => {
+                self.stats.stuck += 1;
+                if !self.nav.replan(p.terrain, p.me.pos, now) {
+                    out.push(Action::Stop);
+                    self.nav.clear();
+                    self.route_failed(now);
+                }
+            }
+        }
+    }
+
     fn explore_tick(&mut self, p: &Perception, cfg: &BotConfig, out: &mut Vec<Action>) {
         let now = p.now;
         if let Some(m) = self.errand {
@@ -1013,10 +1078,7 @@ impl Brain {
                 let kind = self.errand_kind;
                 match kind {
                     Errand::Shop => {
-                        let hp = cfg.potion_stock.saturating_sub(p.me.hp_potions);
-                        let mp = if p.me.class == ClassKind::Caster { (cfg.potion_stock / 2).saturating_sub(p.me.mp_potions) } else { 0 };
-                        let ammo = p.me.ammo.map_or(0, |n| cfg.ammo_stock.saturating_sub(n));
-                        out.push(Action::Shop { hp_potions: hp, mp_potions: mp, ammo });
+                        out.push(shop_order(p, cfg));
                         self.stats.shop_visits += 1;
                     }
                     Errand::Repair => {
@@ -1378,16 +1440,14 @@ impl Brain {
     /// sac pour l'y ranger le temps de la réparation), puis quête à rendre, marchand (potions ou munitions presque
     /// épuisées, sac presque plein), enfin quête à prendre (`ArchBot.Quests`, `MaxQuests`).
     fn wants_errand(&self, p: &Perception, cfg: &BotConfig) -> Option<(Pos, Errand)> {
-        if self.errand.is_some() || !matches!(self.mode, Mode::Autonomous) {
+        if self.errand.is_some() {
             return None;
         }
-        if cfg.repairs && self.next_repair.is_none_or(|t| p.now >= t) {
-            if let Some(r) = p.repairer {
-                let me = &p.me;
-                if me.gear_condition * 100.0 < cfg.repair_below_pct && me.repair_cost > 0 && me.money >= me.repair_cost && me.free_slots >= 1 {
-                    return Some((r, Errand::Repair));
-                }
-            }
+        if let Mode::Companion(c) = &self.mode {
+            return self.companion_errand(p, cfg, c);
+        }
+        if let Some(r) = self.repair_wanted(p, cfg) {
+            return Some((r, Errand::Repair));
         }
         // Équipement meilleur que le sien, payable, chez un marchand à distance de voyage (une place dans le sac).
         if cfg.buy_gear && self.next_gear.is_none_or(|t| p.now >= t) && !p.me.in_combat {
@@ -1409,19 +1469,8 @@ impl Brain {
                 return Some((at, Errand::TurnIn(q.id)));
             }
         }
-        if cfg.shopping && self.next_errand.is_none_or(|t| p.now >= t) {
-            if let Some(m) = p.merchant {
-                let low = cfg.potion_stock > 0 && p.me.hp_potions <= cfg.potion_stock / 4 && m.potion_price > 0 && p.me.money >= m.potion_price * 5;
-                let full = p.me.free_slots <= 2 && p.me.junk_items >= 3;
-                // Munitions au quart du stock visé (ou épuisées), chez un marchand qui en vend, de quoi en payer cent.
-                let ammo = match (p.me.ammo, m.ammo_price) {
-                    (Some(n), Some(price)) => cfg.ammo_stock > 0 && n <= cfg.ammo_stock / 4 && p.me.money >= price * 100 && p.me.free_slots >= 1,
-                    _ => false,
-                };
-                if low || full || ammo {
-                    return Some((m.pos, Errand::Shop));
-                }
-            }
+        if let Some(m) = self.shop_wanted(p, cfg) {
+            return Some((m, Errand::Shop));
         }
         let skip_gather = |id: u32| self.gather_skip.iter().any(|(q, until)| *q == id && p.now < *until);
         // Objet de quête à acheter (le reste rempli), de quoi le payer et une place dans le sac, à distance de voyage.
@@ -1603,6 +1652,48 @@ impl Brain {
         (back.dist2d(t) <= near && here.dist2d(t) > SCROLL_MIN_DISTANCE).then_some(Action::ScrollBack)
     }
 
+    /// Réparation voulue (`ArchBot.Repairs`) : un objet porté sous `RepairBelowPercent`, de quoi payer, une place dans le
+    /// sac pour l'y ranger le temps de la réparation.
+    fn repair_wanted(&self, p: &Perception, cfg: &BotConfig) -> Option<Pos> {
+        if !cfg.repairs || self.next_repair.is_some_and(|t| p.now < t) {
+            return None;
+        }
+        let me = &p.me;
+        let r = p.repairer?;
+        (me.gear_condition * 100.0 < cfg.repair_below_pct && me.repair_cost > 0 && me.money >= me.repair_cost && me.free_slots >= 1).then_some(r)
+    }
+
+    /// Passage chez le marchand voulu (`ArchBot.Shopping`) : potions presque épuisées, sac presque plein, ou munitions
+    /// au quart du stock visé (ou épuisées) chez un marchand qui en vend, de quoi en payer cent.
+    fn shop_wanted(&self, p: &Perception, cfg: &BotConfig) -> Option<Pos> {
+        if !cfg.shopping || self.next_errand.is_some_and(|t| p.now < t) {
+            return None;
+        }
+        let m = p.merchant?;
+        let low = cfg.potion_stock > 0 && p.me.hp_potions <= cfg.potion_stock / 4 && m.potion_price > 0 && p.me.money >= m.potion_price * 5;
+        let full = p.me.free_slots <= 2 && p.me.junk_items >= 3;
+        let ammo = match (p.me.ammo, m.ammo_price) {
+            (Some(n), Some(price)) => cfg.ammo_stock > 0 && n <= cfg.ammo_stock / 4 && p.me.money >= price * 100 && p.me.free_slots >= 1,
+            _ => false,
+        };
+        (low || full || ammo).then_some(m.pos)
+    }
+
+    /// Course d'un compagnon (`ArchBot.CompanionErrands`) : réparation, puis marchand, aux mêmes seuils qu'un bot
+    /// autonome, mais seulement s'il suit son maître, que celui-ci est vivant et ne se bat pas, et que la boutique est
+    /// à `COMPANION_SHOP_RANGE` du maître (en ville) — jamais de voyage loin de lui.
+    fn companion_errand(&self, p: &Perception, cfg: &BotConfig, c: &Companion) -> Option<(Pos, Errand)> {
+        if !cfg.companion_errands || !matches!(c.order, Order::Follow) {
+            return None;
+        }
+        let master = p.master.as_ref().filter(|m| !m.dead && m.attacking.is_none())?;
+        let near = |at: &Pos| at.dist2d(master.pos) <= COMPANION_SHOP_RANGE && at.dist2d(p.me.pos) <= COMPANION_SHOP_RANGE * 1.5;
+        if let Some(r) = self.repair_wanted(p, cfg).filter(near) {
+            return Some((r, Errand::Repair));
+        }
+        self.shop_wanted(p, cfg).filter(near).map(|m| (m, Errand::Shop))
+    }
+
     /// Fin d'une course (faite, trop longue ou impossible) : la suivante du même motif attend `ERRAND_COOLDOWN`.
     fn end_errand(&mut self, now: Instant) {
         if self.errand.is_some() {
@@ -1678,6 +1769,16 @@ impl Brain {
             ClassKind::Unknown => "unknown",
         }
     }
+}
+
+
+/// Achat chez le marchand : de quoi revenir au stock visé de potions (la moitié en mana pour un lanceur de sorts) et
+/// de munitions (le butin est vendu par l'hôte).
+fn shop_order(p: &Perception, cfg: &BotConfig) -> Action {
+    let hp = cfg.potion_stock.saturating_sub(p.me.hp_potions);
+    let mp = if p.me.class == ClassKind::Caster { (cfg.potion_stock / 2).saturating_sub(p.me.mp_potions) } else { 0 };
+    let ammo = p.me.ammo.map_or(0, |n| cfg.ammo_stock.saturating_sub(n));
+    Action::Shop { hp_potions: hp, mp_potions: mp, ammo }
 }
 
 #[cfg(test)]

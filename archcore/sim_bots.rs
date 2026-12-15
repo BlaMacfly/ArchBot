@@ -32,6 +32,9 @@ const HUNT: Vec3 = Vec3 { x: -466_468.0, y: 4_700.0, z: -50_010.0 };
 /// Devant le village d'Anchorville : point d'apparition des personnages humains (StartPosition.1).
 const VILLAGE: Vec3 = Vec3 { x: -475_955.0, y: 4_608.5, z: -66_219.0 };
 const STOP: i64 = 0x04;
+/// Marchand de potions d'Anchorville (Darryl), et la place où le joueur attend son compagnon, à 1800 unités de lui.
+const MERCHANT: Vec3 = Vec3 { x: -479_098.0, y: 4_753.0, z: -66_022.0 };
+const TOWN: Vec3 = Vec3 { x: -477_300.0, y: 4_700.0, z: -66_022.0 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Verdict {
@@ -541,6 +544,33 @@ async fn companion(gm_user: &str, gm_pass: &str, gm_char: &str, user: &str, pass
     targets.dedup();
     report.note("le compagnon se déplace avec son maître", if moves > 0 { Verdict::Pass } else { Verdict::Fail }, format!("{moves} déplacement(s), écart maximal destination/maître {max_gap:.0} unités"));
     report.note("le compagnon combat", if !hits.is_empty() { Verdict::Pass } else { Verdict::Fail }, format!("{} coup(s) sur {} cible(s)", hits.len(), targets.len()));
+
+    // Courses du compagnon (`ArchBot.CompanionErrands`) : son maître en ville, il va chez le marchand s'il manque de
+    // potions ou de place (sinon point non exercé), puis revient.
+    step("en ville : le compagnon fait ses courses et revient");
+    chat(&mut pl, "/bot defensive").await?;
+    super::gm_place(&mut gm, char_name, TOWN).await?;
+    super::gm_place(&mut gm, &companion, TOWN).await?;
+    pl.world.send(mv, Fields::new(mv).with(0, me).with(1, TOWN).with(2, TOWN).with(5, STOP).with(6, 0)).await?;
+    let from = obs.moves.len();
+    let t1 = tokio::time::Instant::now();
+    let (mut went, mut back) = (None, None);
+    while t1.elapsed() < Duration::from_secs(90) && back.is_none() {
+        listen(&mut pl, &mut obs, 1000).await;
+        for m in obs.moves[from..].iter().filter(|m| m.0 == bcid) {
+            if went.is_none() && dist2(m.1, MERCHANT) < 650.0 {
+                went = Some(t1.elapsed().as_secs());
+            }
+        }
+        if went.is_some() && obs.moves[from..].iter().rev().find(|m| m.0 == bcid).is_some_and(|m| dist2(m.1, TOWN) < 800.0) {
+            back = Some(t1.elapsed().as_secs());
+        }
+    }
+    match (went, back) {
+        (Some(a), Some(b)) => report.note("courses du compagnon en ville", Verdict::Pass, format!("chez le marchand à {a} s, reparti vers son maître à {b} s")),
+        (Some(a), None) => report.note("courses du compagnon en ville", Verdict::Fail, format!("chez le marchand à {a} s, pas revenu")),
+        _ => report.note("courses du compagnon en ville", Verdict::NotRun, "aucun besoin de course (potions, munitions, sac)"),
+    }
 
     step("statut, expérience en 64 bits, départ");
     w_status(&mut pl, &mut obs, me, &companion, &mut report, "statut après la chasse", None).await?;

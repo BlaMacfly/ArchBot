@@ -340,6 +340,70 @@ fn marchand_rachete_les_potions_et_retourne_chasser() {
     assert_eq!(sim.blocked_steps, 0);
 }
 
+/// Compagnon : potions presque épuisées. Maître loin de toute boutique : pas de course. Maître en ville près d'un
+/// marchand : le compagnon y passe, rachète ses potions et revient le suivre. Maître qui s'en va pendant la course :
+/// course abandonnée, le compagnon le suit. `CompanionErrands = 0` : jamais de course.
+#[test]
+fn compagnon_fait_ses_courses_pres_de_son_maitre() {
+    let compagnon = || {
+        let mut me = warrior(1, Pos::new(0.0, 0.0, 0.0));
+        me.money = 1000;
+        me.free_slots = 20;
+        me.hp_potions = 2;
+        let mut sim = Sim::new(me);
+        sim.merchant = Some(MerchantView { pos: Pos::new(2000.0, 0.0, 0.0), potion_price: 10, ammo_price: None });
+        sim.master = Some(PlayerView { id: 42, name: "Maitre".into(), pos: Pos::new(-6000.0, 0.0, 0.0), level: 10, ..Default::default() });
+        sim
+    };
+    let mut sim = compagnon();
+    let mut brain = Brain::new(40);
+    brain.hire(42, "Maitre", 300.0, (0, 1), sim.now());
+    sim.run(&mut brain, &cfg(), 30.0, 0.5);
+    assert_eq!(sim.shops, 0, "boutique à 8000 du maître : pas de course ; trace : {:?}", sim.trace);
+    // Maître en ville, à 1000 de la boutique.
+    sim.master.as_mut().unwrap().pos = Pos::new(1000.0, 0.0, 0.0);
+    sim.run(&mut brain, &cfg(), 90.0, 0.5);
+    assert_eq!(sim.shops, 1, "un passage chez le marchand ; trace : {:?}", sim.trace);
+    assert_eq!(brain.stats.shop_visits, 1);
+    assert!(sim.me.hp_potions >= 15, "potions rachetées : {}", sim.me.hp_potions);
+    assert!(sim.me.pos.dist2d(Pos::new(1000.0, 0.0, 0.0)) <= 450.0, "revenu suivre son maître : {:?}", sim.me.pos);
+    assert!(brain.errand().is_none());
+
+    // Le maître s'en va pendant la course.
+    let mut sim = compagnon();
+    sim.master.as_mut().unwrap().pos = Pos::new(-500.0, 0.0, 0.0);
+    sim.merchant = Some(MerchantView { pos: Pos::new(2500.0, 0.0, 0.0), potion_price: 10, ammo_price: None });
+    let mut brain = Brain::new(41);
+    brain.hire(42, "Maitre", 300.0, (0, 1), sim.now());
+    sim.run(&mut brain, &cfg(), 2.0, 0.5);
+    assert!(brain.errand().is_some(), "course commencée ; trace : {:?}", sim.trace);
+    sim.master.as_mut().unwrap().pos = Pos::new(-7000.0, 0.0, 0.0);
+    sim.run(&mut brain, &cfg(), 60.0, 0.5);
+    assert_eq!(sim.shops, 0, "course abandonnée ; trace : {:?}", sim.trace);
+    assert!(sim.me.pos.dist2d(Pos::new(-7000.0, 0.0, 0.0)) <= 450.0, "suit son maître : {:?}", sim.me.pos);
+
+    // Équipement usé, potions en nombre : le réparateur proche du maître, puis le suivi.
+    let mut sim = compagnon();
+    sim.me.hp_potions = 20;
+    sim.me.gear_condition = 0.1;
+    sim.me.repair_cost = 100;
+    sim.repairer = Some(Pos::new(2000.0, 0.0, 0.0));
+    sim.master.as_mut().unwrap().pos = Pos::new(1000.0, 0.0, 0.0);
+    let mut brain = Brain::new(43);
+    brain.hire(42, "Maitre", 300.0, (0, 1), sim.now());
+    sim.run(&mut brain, &cfg(), 60.0, 0.5);
+    assert_eq!((sim.repairs, sim.shops), (1, 0), "une réparation, pas d'achat ; trace : {:?}", sim.trace);
+    assert!(sim.me.pos.dist2d(Pos::new(1000.0, 0.0, 0.0)) <= 450.0, "revenu suivre son maître : {:?}", sim.me.pos);
+
+    // Réglage désactivé.
+    let mut sim = compagnon();
+    sim.master.as_mut().unwrap().pos = Pos::new(1000.0, 0.0, 0.0);
+    let mut brain = Brain::new(42);
+    brain.hire(42, "Maitre", 300.0, (0, 1), sim.now());
+    sim.run(&mut brain, &BotConfig { companion_errands: false, ..cfg() }, 60.0, 0.5);
+    assert_eq!(sim.shops, 0);
+}
+
 /// Parchemins de voyage : marchand à 40 000 unités, près du village ; le bot lit un aller-retour, achète, revient à
 /// son terrain par le retour de l'aller-retour et y chasse. Sans parchemin, ou `TravelScrolls` à 0, il marche.
 #[test]

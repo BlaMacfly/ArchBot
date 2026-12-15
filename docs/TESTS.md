@@ -258,6 +258,12 @@ sang → Derivel → Laplesia → Old Tent Village, 1700 + 3400 + 2900 pièces t
 quatre secondes et chasse à l'arrivée (Red Eyeball, Deer, Green Mold) ; 545 victoires en tout, 0 erreur. `sim bots`
 16/16 ensuite.
 
+Courses des compagnons (15 décembre 2026) : `sim bots … companion test test Testeur 1`, `PotionStock = 200`, bots de
+test privés de leurs potions de vie : le joueur passe en ville, Geidrond ouvre la boutique de Darryl 12 s après, vend
+30 objets, achète 198 Medium Life Potion et repart vers son maître (9/9, 0 erreur). Avec assez de potions, aucune
+course : le point est « NOT RUN ». La réparation d'un compagnon n'a pas été vue en jeu (couverte
+par le scénario du moteur).
+
 Caractéristiques selon la classe (15 décembre 2026, 20 bots, 10 min) : 38 changements d'équipement, chacun un gain
 (par exemple « Huzym s'équipe (partie 10, …, valeur +4.8) », puis +2.1 et +0.9 sur la même partie), aucune pièce
 remise après avoir été ôtée ; 5 achats d'équipement (Mace chez Shorty, Light Crossbow chez Shakil, Ascetic's

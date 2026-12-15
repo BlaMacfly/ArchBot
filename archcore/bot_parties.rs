@@ -133,9 +133,15 @@ pub fn update(ctx: &WorldCtx, st: &mut WorldState, m: &mut Manager, now: Instant
             };
             let still = m.bots.get(&f).and_then(|e| e.brain.companion()).is_some_and(|c| Some(c.master) == leader_cid);
             let hp = potions(ctx, p).0;
+            // Course en ville (marchand, réparateur) : elle l'éloigne du chef, puis il le rejoint ; elle remplit aussi
+            // ses potions et vide son sac. Elle finit d'elle-même (3 min au plus, ou si le chef s'en va).
+            let on_errand = m.bots.get(&f).is_some_and(|e| e.brain.errand().is_some());
+            let far = m.cfg.scan_radius.max(archbot::ai::brain::COMPANION_SHOP_RANGE * 2.0);
             let reason = if !still {
                 Some("plus compagnon du chef")
-            } else if leader_pos.is_none_or(|l| l.dist2d(to_pos(p.ch.pos())) > m.cfg.scan_radius) && !p.dead {
+            } else if on_errand {
+                None
+            } else if leader_pos.is_none_or(|l| l.dist2d(to_pos(p.ch.pos())) > far) && !p.dead {
                 Some("chef hors de vue")
             } else if m.cfg.shopping && m.cfg.potion_stock > 0 && hp <= m.cfg.potion_stock / 4 {
                 Some("plus de potions")

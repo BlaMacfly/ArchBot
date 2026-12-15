@@ -14,7 +14,9 @@
   Les caractéristiques en plus sont pesées selon la classe par les dégâts qu'elles ajoutent dans la formule d'ArchCore
   (force au corps à corps, dextérité puis force au tir, intelligence en magie) ; la constitution et la sagesse, qui
   n'entrent dans aucune formule d'ArchCore, ne comptent pas. Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
-  pied, sans portail. Les compagnons n'y vont pas. Un archer sans munitions va jusqu'au marchand qui en vend
+  pied, sans portail. Un compagnon n'y va que si la boutique est à 3000 unités de son maître (en ville) : il n'achète
+  pas d'équipement et ne voyage jamais loin de lui ; un maître qui ne passe jamais près d'un marchand laisse son
+  compagnon sans potions ni réparation. Un archer sans munitions va jusqu'au marchand qui en vend
   le plus proche, jusqu'à trois fois `MaxTravelUnits` ; plus loin, ou sans de quoi en payer cent, il ne chasse plus :
   il fuit qui l'attaque et explore. Les flèches et carreaux coûtent 0,1 pièce dans les données ; ArchCore importe ce
   prix arrondi à 0, ils sont donc gratuits pour l'instant (à corriger côté ArchCore). Un objet du sac usé n'est pas réparé (seulement ce qui est porté).
@@ -84,7 +86,7 @@
 
 ## Fonctionnalités futures
 
-- Options tirées et sockets dans la valeur de l'équipement ; marchands et réparation pour les compagnons.
+- Options tirées et sockets dans la valeur de l'équipement ; achat d'équipement pour les compagnons.
 - Recettes au-dessus du niveau 5 de compétence ; parchemins de destination fixe (« Tullan Passport »…), absents des
   boutiques et du butin.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.

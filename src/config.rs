@@ -78,6 +78,9 @@ pub struct BotConfig {
     /// `ArchBot.TravelScrolls` : un bot autonome lit un parchemin de retour ou d'aller-retour pour une course
     /// lointaine dont le village est bien plus près, et revient à son terrain de chasse par l'aller-retour.
     pub travel_scrolls: bool,
+    /// `ArchBot.CompanionErrands` : un compagnon va chez le marchand ou le réparateur quand son maître est près d'une
+    /// boutique (en ville), puis revient le suivre.
+    pub companion_errands: bool,
     /// `ArchBot.RepairBelowPercent` : durabilité restante (pour cent) d'un objet porté sous laquelle il y va.
     pub repair_below_pct: f64,
     /// `ArchBot.HealAllies` : un bot soigne et renforce les membres de son groupe et le maître d'un compagnon.
@@ -165,6 +168,7 @@ impl Default for BotConfig {
             repairs: true,
             buy_gear: true,
             travel_scrolls: true,
+            companion_errands: true,
             bot_parties: true,
             bot_party_size: 3,
             bot_party_minutes: 30,
@@ -233,10 +237,12 @@ pub const KEYS: &[&str] = &[
     "ArchBot.MaxQuests",
     "ArchBot.Repairs",
     "ArchBot.BuyGear",
+    "ArchBot.TravelScrolls",
     "ArchBot.BotParties",
     "ArchBot.BotPartySize",
     "ArchBot.BotPartyMinutes",
     "ArchBot.RepairBelowPercent",
+    "ArchBot.CompanionErrands",
     "ArchBot.HealAllies",
     "ArchBot.Buffs",
     "ArchBot.TargetLevelBelow",
@@ -424,6 +430,7 @@ impl BotConfig {
             repairs: r.flag("ArchBot.Repairs", d.repairs),
             buy_gear: r.flag("ArchBot.BuyGear", d.buy_gear),
             travel_scrolls: r.flag("ArchBot.TravelScrolls", d.travel_scrolls),
+            companion_errands: r.flag("ArchBot.CompanionErrands", d.companion_errands),
             bot_parties: r.flag("ArchBot.BotParties", d.bot_parties),
             bot_party_size: r.bounded("ArchBot.BotPartySize", d.bot_party_size, 2, 5),
             bot_party_minutes: r.bounded("ArchBot.BotPartyMinutes", d.bot_party_minutes, 5, 240),

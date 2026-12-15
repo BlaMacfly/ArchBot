@@ -185,7 +185,8 @@ Deux modes :
   apprennent, se reposent quand ils sont blessés, fuient le surnombre et reviennent après la mort.
 - **Compagnons** (mode B) : un joueur engage un bot (`/bot hire`), qui rejoint son groupe, le suit en
   formation, le défend, attaque sa cible et obéit aux ordres de discussion (`follow`, `stay`, `come`,
-  `attack`, `passive`, `defensive`, `aggressive`, `stop`, `status`).
+  `attack`, `passive`, `defensive`, `aggressive`, `stop`, `status`). Quand son maître passe en ville, il
+  rachète ses potions, vend son butin et fait réparer son équipement.
 
 Les concepts d'IA viennent de [mod-playerbots](https://github.com/mod-playerbots/mod-playerbots)
 (AzerothCore) ; le code est une implémentation Rust indépendante, fondée sur les mécaniques réelles
