@@ -36,6 +36,7 @@ l'API Claude (le bot se présente selon sa race, sa classe, son niveau et ce qu'
 | `/bot spawn <n>` | Fait entrer n bots tout de suite (réserve, sinon création) ; la population visée suit (avec un horaire, la référence est recalculée pour que ce nombre tienne à cette heure) |
 | `/bot despawn <n>` / `all` / `<nom>` | Sort n bots autonomes (les plus anciens), tous, ou celui nommé |
 | `/bot population <n>` | Population de bots autonomes de référence ; avec `ArchBot.PopulationByHour`, la population visée en est la part prévue pour l'heure (la réponse l'indique). Population visée : le gestionnaire en fait entrer (un par `SpawnIntervalMs`) ou fait se déconnecter les bots en trop, comme des joueurs (au calme d'abord, deux par tour ; en combat ou morts après 30 s) |
+| `/bot reset <nom>` / `all` | Remet à zéro un bot (en jeu ou en réserve), ou tous : leurs personnages sont supprimés et d'autres prennent leur place, à la même population. `all` annonce le nombre de bots et demande `/bot reset all confirm`. Un compagnon engagé est gardé |
 
 Toutes les commandes `/bot` sont consommées par le module : elles n'atteignent ni les commandes MJ
 d'ArchCore ni la discussion.
@@ -47,4 +48,5 @@ d'ArchCore ni la discussion.
 | `archcore sim bots [compte] [mdp] [perso] [n]` | 16 vérifications de bout en bout à travers le vrai protocole (compte MJ) |
 | `archcore sim bots load [paliers] [compte] [mdp] [perso]` | Test de charge : population par paliers, 60 s de mesure chacun |
 | `archcore sim bots gmtest gmtest GmTest companion test test Testeur [minutes]` | Essai long d'un compagnon engagé par un joueur sans droits MJ : `/bot hire`, groupe, chasse en attitude défensive puis offensive, `/bot stats` chaque minute, 5 000 000 000 points d'expérience donnés au compagnon (`/exp`) et comptés par son statut, `/bot dismiss` ; niveaux rétablis à la fin |
+| `archcore sim bots gmtest gmtest GmTest reset` | Remise à zéro d'un bot puis de tous (`/bot reset`) ; **supprime tous les bots de la base** : base de test seulement |
 | `archcore sim client gmtest gmtest GmTest "/bot list"` | Toute commande `/bot …` depuis un client simulé |

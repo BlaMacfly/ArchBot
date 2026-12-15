@@ -145,7 +145,7 @@ All 36 keys with bounds and effects: [docs/CONFIGURATION.md](docs/CONFIGURATION.
 | `/bot help`, `/bot list` | everyone | help, bots in game (name, level, mode, state, counters) |
 | `/bot hire [name]` | everyone | a free bot becomes your companion and invites you to its party (a new one is created next to you if none is free) |
 | `/bot follow [d]`, `stay`, `come`, `attack`, `passive`, `defensive`, `aggressive`, `stop`, `status`, `dismiss` | master | orders to your companions — also by whispering the order to the bot, or `/p order` in the party |
-| `/bot stats [reset]`, `/bot spawn <n>`, `/bot despawn <n\|all\|name>`, `/bot population <n>` | GM (`ArchBot.CommandLevel`) | metrics, population control |
+| `/bot stats [reset]`, `/bot spawn <n>`, `/bot despawn <n\|all\|name>`, `/bot population <n>`, `/bot reset <name\|all>` | GM (`ArchBot.CommandLevel`) | metrics, population control, replacing bots with fresh ones |
 
 Details and replies: [docs/COMMANDES.md](docs/COMMANDES.md).
 
@@ -304,7 +304,7 @@ Les 36 clés, bornes et effets : [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 | `/bot help`, `/bot list` | tous | aide, bots en jeu (nom, niveau, mode, état, compteurs) |
 | `/bot hire [nom]` | tous | un bot libre devient votre compagnon et vous invite dans son groupe (un nouveau est créé à côté de vous s'il n'y en a aucun de libre) |
 | `/bot follow [d]`, `stay`, `come`, `attack`, `passive`, `defensive`, `aggressive`, `stop`, `status`, `dismiss` | le maître | ordres à vos compagnons — aussi en chuchotant l'ordre au bot, ou `/p ordre` dans le groupe |
-| `/bot stats [reset]`, `/bot spawn <n>`, `/bot despawn <n\|all\|nom>`, `/bot population <n>` | MJ (`ArchBot.CommandLevel`) | métriques, population |
+| `/bot stats [reset]`, `/bot spawn <n>`, `/bot despawn <n\|all\|nom>`, `/bot population <n>`, `/bot reset <nom\|all>` | MJ (`ArchBot.CommandLevel`) | métriques, population, remise à zéro des bots |
 
 Détail et réponses des bots : [docs/COMMANDES.md](docs/COMMANDES.md).
 

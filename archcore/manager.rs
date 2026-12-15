@@ -20,6 +20,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Entre deux remises à zéro automatiques.
+const RESET_EVERY: Duration = Duration::from_secs(60);
 /// Attente au plus avant de faire sortir un bot en combat ou mort quand la population visée baisse.
 const SURPLUS_PATIENCE: Duration = Duration::from_secs(30);
 
@@ -74,6 +76,8 @@ pub struct Manager {
     pacer: SpawnPacer,
     /// Depuis quand la population dépasse la cible sans bot au calme à faire sortir (patience de 30 s).
     surplus_since: Option<Instant>,
+    /// Prochaine remise à zéro permise (`RESET_EVERY`).
+    next_reset: Option<Instant>,
     rng: StdRng,
     pub metrics: Metrics,
     /// Groupes de bots formés par l'hôte.
@@ -103,6 +107,7 @@ impl Manager {
         Manager {
             pacer: SpawnPacer::new(Duration::from_millis(cfg.spawn_interval_ms)),
             surplus_since: None,
+            next_reset: None,
             cfg,
             bots: HashMap::new(),
             target_population: target,
@@ -170,6 +175,12 @@ impl Manager {
         self.bots.get(&sid).is_some_and(|e| e.brain.is_companion()) && !self.bot_parties.follows(sid)
     }
 
+    /// Un joueur (pas un bot) est dans le groupe du bot `sid`.
+    pub fn with_human(&self, st: &WorldState, sid: u32) -> bool {
+        let Some(e) = self.bots.get(&sid) else { return false };
+        st.parties.party_of(e.cid).is_some_and(|g| g.members.iter().any(|c| self.sid_of(*c).is_none()))
+    }
+
     /// Bots autonomes, membres des groupes de bots compris (ils comptent dans la population visée).
     pub fn autonomous_count(&self) -> usize {
         self.bots.keys().filter(|s| !self.hired(**s)).count()
@@ -179,6 +190,10 @@ impl Manager {
     pub async fn spawn_one(&mut self, world: &World, st: &mut WorldState) -> anyhow::Result<Option<u32>> {
         if self.bots.len() >= self.cfg.max_bots {
             return Ok(None);
+        }
+        // Personnages de la réserve déjà au niveau de remise à zéro : écartés pour de bon.
+        while let Some(r) = self.pool.pop_if(|r| archbot::population::due_for_reset(r.level, self.cfg.reset_level)) {
+            self.erase(world, &r).await;
         }
         let row = match self.pool.pop() {
             Some(r) => r,
@@ -215,14 +230,59 @@ impl Manager {
 
     /// Sort un bot du monde ; son personnage retourne dans la réserve (ou est marqué supprimé sans persistance).
     pub async fn despawn(&mut self, world: &World, st: &mut WorldState, sid: u32) {
-        let Some(entry) = self.bots.remove(&sid) else { return };
+        self.take_out(world, st, sid, false).await;
+    }
+
+    /// Remet un bot à zéro : il quitte le monde, son personnage est marqué supprimé. La population visée ne change pas :
+    /// un autre personnage de la réserve, sinon un nouveau, prend sa place.
+    pub async fn reset(&mut self, world: &World, st: &mut WorldState, sid: u32) {
+        self.take_out(world, st, sid, true).await;
+    }
+
+    /// Remet à zéro tous les bots autonomes, en jeu et en réserve (pas les compagnons engagés). Rend leur nombre.
+    pub async fn reset_all(&mut self, world: &World, st: &mut WorldState) -> usize {
+        let mut sids: Vec<u32> = self.bots.keys().copied().filter(|s| !self.hired(*s)).collect();
+        sids.sort_unstable();
+        let pool = std::mem::take(&mut self.pool);
+        let n = sids.len() + pool.len();
+        for row in &pool {
+            self.erase(world, row).await;
+        }
+        for sid in sids {
+            self.reset(world, st, sid).await;
+        }
+        n
+    }
+
+    /// Personnage (hors du monde) marqué supprimé.
+    pub async fn erase(&mut self, world: &World, row: &BotRow) {
+        match persistence::forget(&world.ctx.db, row.character_id).await {
+            Ok(()) => {
+                self.metrics.resets += 1;
+                info!("[archbot] {} (niveau {}) remis à zéro : personnage supprimé, un autre prendra sa place", row.name, row.level);
+            }
+            Err(e) => {
+                self.metrics.record_error();
+                warn!("[archbot] {} : remise à zéro : {e:#}", row.name);
+            }
+        }
+    }
+
+    async fn take_out(&mut self, world: &World, st: &mut WorldState, sid: u32, reset: bool) {
+        let Some(mut entry) = self.bots.remove(&sid) else { return };
+        // Niveau atteint : la réserve s'en sert pour `ArchBot.ResetLevel`.
+        if let Some(p) = st.players.get(&sid) {
+            entry.row.level = p.ch.level;
+        }
         super::bot_parties::forget(self, sid);
         let (kills, deaths) = (entry.brain.stats.kills, entry.brain.stats.deaths);
         lifecycle::leave(&world.ctx, st, sid).await;
         if let Err(e) = persistence::touch(&world.ctx.db, entry.cid, kills, deaths).await {
             warn!("[archbot] {} : enregistrement : {e:#}", entry.name);
         }
-        if self.cfg.persist_characters {
+        if reset {
+            self.erase(world, &entry.row).await;
+        } else if self.cfg.persist_characters {
             self.pool.push(entry.row);
         } else if let Err(e) = persistence::forget(&world.ctx.db, entry.cid).await {
             warn!("[archbot] {} : suppression : {e:#}", entry.name);
@@ -310,6 +370,21 @@ impl Manager {
         for sid in rotate {
             self.despawn(world, st, sid).await;
         }
+        // Remise à zéro (`ArchBot.ResetLevel`) : un bot autonome au niveau voulu, au calme et sans joueur dans son groupe,
+        // un par minute au plus pour que la population ne change pas d'un coup.
+        if self.cfg.reset_level > 0 && self.next_reset.is_none_or(|t| now >= t) {
+            let due = self
+                .bots
+                .keys()
+                .copied()
+                .filter(|sid| !self.hired(*sid) && !self.with_human(st, *sid))
+                .filter(|sid| st.players.get(sid).is_some_and(|p| archbot::population::due_for_reset(p.ch.level, self.cfg.reset_level) && now >= p.timers.combat_until && !p.dead))
+                .min();
+            if let Some(sid) = due {
+                self.next_reset = Some(now + RESET_EVERY);
+                self.reset(world, st, sid).await;
+            }
+        }
         // Invitations de groupe reçues par des bots : acceptées (un vrai joueur invite un bot).
         if self.cfg.allow_party {
             let pending: Vec<(u32, u32)> = st.parties.invitations.iter().flat_map(|(from, list)| list.iter().map(move |to| (*from, *to))).collect();
@@ -340,7 +415,7 @@ impl Manager {
             info!("[archbot] {} marchand(s) de potions, dont {} vendent des munitions", m.list.len(), m.list.iter().filter(|x| !x.ammo.is_empty()).count());
             self.merchants = Some(m);
         }
-        if self.cfg.buy_gear && self.gear_shops.is_none() {
+        if (self.cfg.buy_gear || self.cfg.companion_buy_gear) && self.gear_shops.is_none() {
             let g = super::gear::GearShops::build(&world.ctx);
             info!("[archbot] {} marchand(s) d'équipement", g.list.len());
             self.gear_shops = Some(g);
@@ -371,13 +446,14 @@ impl Manager {
                 Some(e) => (e.home, e.brain.companion().map(|c| c.master)),
                 None => continue,
             };
-            // Compagnon : marchand et réparateur proches seulement (`ArchBot.CompanionErrands`), refaits toutes les 15 s
+            // Compagnon : marchands et réparateur proches seulement (`ArchBot.CompanionErrands`), refaits toutes les 15 s
             // (il se déplace avec son maître).
             if let (Some(e), Some(pl)) = (self.bots.get_mut(&sid), st.players.get(&sid)) {
                 if master.is_some() && self.cfg.companion_errands && e.grounds_for.is_none_or(|(lv, at)| lv != pl.ch.level || now.duration_since(at) >= Duration::from_secs(15)) {
                     let reach = archbot::ai::brain::COMPANION_SHOP_RANGE * 1.5;
                     e.merchant = self.merchants.as_ref().and_then(|m| m.for_player(&world.ctx, pl, reach));
                     e.repairer = self.repairers.as_ref().and_then(|r| r.nearest(perception::to_pos(pl.ch.pos()), reach));
+                    e.gear = self.gear_shops.as_ref().filter(|_| self.cfg.companion_buy_gear).and_then(|g| g.for_player(&world.ctx, pl, reach));
                     e.grounds_for = Some((pl.ch.level, now));
                 }
             }
@@ -403,6 +479,7 @@ impl Manager {
                 if master.is_some() && self.cfg.companion_errands {
                     p.merchant = self.bots.get(&sid).and_then(|e| e.merchant);
                     p.repairer = self.bots.get(&sid).and_then(|e| e.repairer);
+                    p.gear = self.bots.get(&sid).and_then(|e| e.gear);
                 }
                 if master.is_none() {
                     p.hunting_grounds = self.bots.get(&sid).map(|e| e.grounds.clone()).unwrap_or_default();

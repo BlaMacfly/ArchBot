@@ -7,16 +7,17 @@
 - **Marchands** : un bot autonome rachète des potions de vie (et de mana pour un lanceur de sorts) et vend son butin
   sans usage, rachète flèches ou carreaux s'il tire à l'arc ou à l'arbalète, et fait réparer son équipement porté usé
   chez un réparateur (forgeron, éleveur), et achète chez les marchands d'armes et d'armures les pièces qui valent
-  mieux que celles qu'il porte (deux au plus par passage, la moitié de sa bourse au plus, un passage tous les quarts
+  nettement mieux (10 % au moins) que celles qu'il porte (deux au plus par passage, la moitié de sa bourse au plus, un passage tous les quarts
   d'heure) ; il n'achète pas de parchemins. La valeur d'une pièce (`archbot::gear`) vient de tout ce
   que l'exemplaire apporte (modèle, renforcement, pierres et runes serties, options), avec des poids choisis pour
   ArchBot. Ne comptent pas : les options à déclenchement autres que l'esquive (critique, étourdissement, blessure, vol
   de PV, régénération), les compétences des runes, la vitesse de déplacement, l'incantation et la relance, la portée,
   l'expérience, l'or et le butin en plus, la pénétration et les résistances aux éléments en pour cent. Les pour cent
   (PV, PM, dégâts) sont calculés sur le personnage sans équipement : un peu moins que leur effet réel. Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
-  pied, sans portail. Un compagnon n'y va que si la boutique est à 3000 unités de son maître (en ville) : il n'achète
-  pas d'équipement et ne voyage jamais loin de lui ; un maître qui ne passe jamais près d'un marchand laisse son
-  compagnon sans potions ni réparation. Un archer sans munitions va jusqu'au marchand qui en vend
+  pied, sans portail. Un compagnon n'y va que si la boutique est à 3000 unités de son maître (en ville) et ne
+  voyage jamais loin de lui : un maître qui ne passe jamais près d'un marchand d'armes, d'un marchand de potions ou d'un
+  réparateur laisse son compagnon sans leurs services (dans un même village, ils sont souvent à plus de 3000 unités
+  l'un de l'autre). Un archer sans munitions va jusqu'au marchand qui en vend
   le plus proche, jusqu'à trois fois `MaxTravelUnits` ; plus loin, ou sans de quoi en payer cent, il ne chasse plus :
   il fuit qui l'attaque et explore. Les flèches et carreaux coûtent 0,1 pièce dans les données ; ArchCore importe ce
   prix arrondi à 0, ils sont donc gratuits pour l'instant (à corriger côté ArchCore). Un objet du sac usé n'est pas réparé (seulement ce qui est porté).
@@ -84,9 +85,13 @@
   l'inventaire) et peut se tromper sur le jeu. Essayé contre une fausse API locale seulement (aucune clé sur le
   poste de test) : jamais contre l'API réelle.
 
+- **Remise à zéro** (`ResetLevel`, `/bot reset`) : le bot est remplacé par un autre personnage (nom, classe et race
+  changent), pas ramené au niveau 1. Les personnages supprimés restent en base, marqués supprimés, avec leurs objets et
+  leur compte, comme après une suppression par un joueur ; rien ne les purge.
+
 ## Fonctionnalités futures
 
-- Achat d'équipement pour les compagnons ; options à déclenchement dans la valeur de l'équipement.
+- Options à déclenchement dans la valeur de l'équipement.
 - Recettes au-dessus du niveau 5 de compétence ; parchemins de destination fixe (« Tullan Passport »…), absents des
   boutiques et du butin.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.

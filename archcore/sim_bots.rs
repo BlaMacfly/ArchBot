@@ -18,6 +18,9 @@
 //! à la fin, le MJ donne 5 000 000 000 points d'expérience au compagnon (`/exp`, au-delà de 2³²) et son statut doit
 //! les compter. Relevés : déplacements et coups du compagnon, cibles, distance au maître, `/bot stats` chaque minute.
 //!
+//! `archcore sim bots <mj> <mdp> <perso MJ> reset` : remise à zéro des bots (`/bot reset`). **Supprime tous les bots de la
+//! base** : sur une base de test seulement.
+//!
 //! Tous les paquets utiles (personnages, retraits, déplacements, coups, vues de monstres) sont collectés pendant les
 //! attentes : rien n'est écarté. Le serveur doit tourner avec ArchBot (compte MJ de niveau ArchBot.CommandLevel au
 //! moins). Rien ici ne prouve le rendu dans le client ArchLord lui-même : seulement ce que le serveur envoie à un client.
@@ -35,6 +38,8 @@ const STOP: i64 = 0x04;
 /// Marchand de potions d'Anchorville (Darryl), et la place où le joueur attend son compagnon, à 1800 unités de lui.
 const MERCHANT: Vec3 = Vec3 { x: -479_098.0, y: 4_753.0, z: -66_022.0 };
 const TOWN: Vec3 = Vec3 { x: -477_300.0, y: 4_700.0, z: -66_022.0 };
+/// Près de Shorty, marchand d'armes de guerrier du même village.
+const WEAPON_TOWN: Vec3 = Vec3 { x: -479_300.0, y: 4_700.0, z: -62_900.0 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Verdict {
@@ -191,6 +196,9 @@ pub async fn run(user: &str, pass: &str, char_name: &str, args: &[String]) -> an
     }
     if args.first().is_some_and(|a| a == "load") {
         return load(user, pass, char_name, args.get(1).map(String::as_str).unwrap_or("1,10,25,50,100")).await;
+    }
+    if args.first().is_some_and(|a| a == "reset") {
+        return reset(user, pass, char_name).await;
     }
     let n: usize = args.first().and_then(|v| v.parse().ok()).unwrap_or(3).clamp(1, 50);
     let cfg = crate::config::load()?;
@@ -572,6 +580,26 @@ async fn companion(gm_user: &str, gm_pass: &str, gm_char: &str, user: &str, pass
         _ => report.note("courses du compagnon en ville", Verdict::NotRun, "aucun besoin de course (potions, munitions, sac)"),
     }
 
+    // Achat d'équipement (`ArchBot.CompanionBuyGear`) : son maître près du marchand d'armes, le compagnon y va s'il y
+    // trouve nettement mieux que ce qu'il porte (sinon point non exercé).
+    step("chez le marchand d'armes : le compagnon s'équipe s'il trouve mieux");
+    super::gm_place(&mut gm, char_name, WEAPON_TOWN).await?;
+    super::gm_place(&mut gm, &companion, WEAPON_TOWN).await?;
+    pl.world.send(mv, Fields::new(mv).with(0, me).with(1, WEAPON_TOWN).with(2, WEAPON_TOWN).with(5, STOP).with(6, 0)).await?;
+    let t2 = tokio::time::Instant::now();
+    let mut bought = 0;
+    while bought == 0 && t2.elapsed() < Duration::from_secs(60) {
+        listen(&mut pl, &mut obs, 3000).await;
+        pl.world.send(&schema::CHATTING, whisper(&schema::CHATTING, me, &companion, "status")).await?;
+        let r = wait(&mut pl, &mut obs, |q| is_whisper_from(q, &companion) && text(q).contains("compagnon de"), 5000, "status").await?;
+        bought = gear_visits_in_status(&text(&r)).unwrap_or(0);
+    }
+    if bought > 0 {
+        report.note("achat d'équipement du compagnon", Verdict::Pass, format!("passage chez le marchand d'armes en {} s", t2.elapsed().as_secs()));
+    } else {
+        report.note("achat d'équipement du compagnon", Verdict::NotRun, "rien de nettement mieux en vente, ou bourse trop légère");
+    }
+
     step("statut, expérience en 64 bits, départ");
     w_status(&mut pl, &mut obs, me, &companion, &mut report, "statut après la chasse", None).await?;
     // Niveau atteint pendant la chasse, rétabli après le don d'expérience.
@@ -608,6 +636,11 @@ async fn bot_level(gm: &mut InWorld, obs: &mut Obs, name: &str) -> anyhow::Resul
     Ok(list.iter().find(|l| l.starts_with(&format!("{name} (niv. "))).and_then(|l| l.split("(niv. ").nth(1)?.split(',').next()?.parse().ok()).unwrap_or(1))
 }
 
+/// Passages chez un marchand d'équipement annoncés par le statut d'un bot.
+fn gear_visits_in_status(line: &str) -> Option<u32> {
+    line.split(" pour de l'équipement").next().filter(|b| b.len() < line.len())?.rsplit(' ').next()?.parse().ok()
+}
+
 /// Statut du compagnon chuchoté ; avec `min_exp`, l'expérience gagnée qu'il annonce doit l'atteindre.
 async fn w_status(pl: &mut InWorld, obs: &mut Obs, me: u32, companion: &str, report: &mut Report, what: &str, min_exp: Option<u64>) -> anyhow::Result<()> {
     let ch = &schema::CHATTING;
@@ -626,7 +659,7 @@ async fn w_status(pl: &mut InWorld, obs: &mut Obs, me: u32, companion: &str, rep
 }
 
 fn finish(report: Report) -> anyhow::Result<()> {
-    println!("\n=== bilan « sim bots companion »");
+    println!("\n=== bilan");
     let count = |v: Verdict| report.0.iter().filter(|(_, x, _)| *x == v).count();
     for (what, v, _) in &report.0 {
         println!("  {:8} {what}", format!("{v:?}").to_uppercase());
@@ -634,6 +667,70 @@ fn finish(report: Report) -> anyhow::Result<()> {
     println!("  PASS {} · FAIL {} · BLOCKED {} · NOT RUN {}", count(Verdict::Pass), count(Verdict::Fail), count(Verdict::Blocked), count(Verdict::NotRun));
     anyhow::ensure!(count(Verdict::Fail) == 0, "{} point(s) en échec", count(Verdict::Fail));
     Ok(())
+}
+
+/// `archcore sim bots reset` : un bot nommé puis tous sont remis à zéro ; le compagnon engagé est gardé, les autres sont
+/// remplacés par de nouveaux personnages jusqu'à la population visée.
+async fn reset(user: &str, pass: &str, char_name: &str) -> anyhow::Result<()> {
+    const N: usize = 5;
+    let cfg = crate::config::load()?;
+    let mut obs = Obs::default();
+    let mut report = Report(Vec::new());
+    step(&format!("{char_name} entre en jeu ({N} bots, dont un compagnon)"));
+    let mut w = enter_world(&cfg, user, pass, char_name, "").await?;
+    chat(&mut w, &format!("/bot population {N}")).await?;
+    system_reply(&mut w, &mut obs, "visée", 5000).await?;
+    let before = bots_reaching(&mut w, &mut obs, N).await?;
+    anyhow::ensure!(before.len() == N, "{} bot(s) en jeu au lieu de {N}", before.len());
+    let (companion, victim) = (before[0].clone(), before[1].clone());
+    chat(&mut w, &format!("/bot hire {companion}")).await?;
+    system_reply(&mut w, &mut obs, &companion, 5000).await?;
+    let mut check = |what: &str, ok: bool, detail: String| report.note(what, if ok { Verdict::Pass } else { Verdict::Fail }, detail);
+
+    step("un bot : compagnon refusé, nom inconnu, puis un bot autonome");
+    chat(&mut w, &format!("/bot reset {companion}")).await?;
+    let r = system_reply(&mut w, &mut obs, "compagnon d'un joueur", 5000).await;
+    check("compagnon engagé : refusé", r.is_ok(), r.unwrap_or_else(|e| e.to_string()));
+    chat(&mut w, "/bot reset Personne").await?;
+    let r = system_reply(&mut w, &mut obs, "Aucun bot de ce nom", 5000).await;
+    check("nom inconnu", r.is_ok(), r.unwrap_or_else(|e| e.to_string()));
+    chat(&mut w, &format!("/bot reset {victim}")).await?;
+    let r = system_reply(&mut w, &mut obs, "remis à zéro", 5000).await;
+    check(&format!("/bot reset {victim}"), r.is_ok(), r.unwrap_or_else(|e| e.to_string()));
+    // La population visée (bots autonomes) se complète, le compagnon en plus.
+    let after = bots_reaching(&mut w, &mut obs, N + 1).await?;
+    check("remplacé par un autre bot", after.len() == N + 1 && !after.contains(&victim), after.join(", "));
+
+    step("tous : confirmation demandée, puis faite");
+    chat(&mut w, "/bot reset all").await?;
+    let r = system_reply(&mut w, &mut obs, "seraient remis à zéro", 5000).await;
+    let same = bots_reaching(&mut w, &mut obs, N + 1).await?;
+    check("sans « confirm » : rien n'est fait", r.is_ok() && same == after, r.unwrap_or_else(|e| e.to_string()));
+    chat(&mut w, "/bot reset all confirm").await?;
+    let r = system_reply(&mut w, &mut obs, "remis à zéro ;", 60_000).await;
+    check("/bot reset all confirm", r.is_ok(), r.unwrap_or_else(|e| e.to_string()));
+    let last = bots_reaching(&mut w, &mut obs, N + 1).await?;
+    let kept: Vec<&String> = last.iter().filter(|n| after.contains(n)).collect();
+    check("seul le compagnon est gardé, les autres sont nouveaux", last.len() == N + 1 && kept == [&companion], last.join(", "));
+    chat(&mut w, "/bot dismiss").await?;
+    let _ = system_reply(&mut w, &mut obs, "Au revoir", 5000).await;
+    chat(&mut w, "/bot population 0").await?;
+    let _ = system_reply(&mut w, &mut obs, "visée", 5000).await;
+    finish(report)
+}
+
+/// Noms (triés) des bots en jeu, une fois qu'ils sont `n` (ou au bout d'une minute).
+async fn bots_reaching(w: &mut InWorld, obs: &mut Obs, n: usize) -> anyhow::Result<Vec<String>> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        chat(w, "/bot list").await?;
+        let mut names = names_of(&system_lines(w, obs, 1200).await);
+        names.sort();
+        if names.len() == n || tokio::time::Instant::now() > deadline {
+            return Ok(names);
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
 }
 
 /// `archcore sim bots load [paliers]` : test de charge. Pour chaque palier, la population visée est fixée

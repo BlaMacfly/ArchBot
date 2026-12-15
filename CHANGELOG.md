@@ -1,5 +1,29 @@
 # Journal des versions
 
+## Non publié — 2026-12-16 (remise à zéro des bots)
+
+- **`ArchBot.ResetLevel`** (0 par défaut : jamais) : un bot autonome qui atteint ce niveau quitte le monde au calme, son
+  personnage est supprimé et un autre prend sa place (un de la réserve sous ce niveau, sinon un nouveau de `MinLevel` à
+  `MaxLevel`). La population garde ainsi des bots de bas niveau avec le temps. Un par minute au plus ; ni les
+  compagnons engagés ni les bots groupés avec un joueur.
+- **`/bot reset <nom>`** et **`/bot reset all confirm`** (MJ) : la même chose à la main, pour un bot ou pour tous.
+  `/bot stats` compte les remises à zéro.
+- Un personnage de bot supprimé libère son nom (« nom#id »), comme une suppression par le joueur
+  (`PersistCharacters = 0` compris).
+- Tests : 106 tests ArchBot (`niveau_de_remise_a_zero`) ; nouveau scénario `sim bots … reset`.
+
+## Non publié — 2026-12-16 (achat d'équipement des compagnons)
+
+- **Achat d'équipement des compagnons** (`ArchBot.CompanionBuyGear`, 1 par défaut) : quand son maître est près d'un
+  marchand d'armes ou d'armures (3000 unités), un compagnon y achète avec son propre or les pièces nettement meilleures
+  que les siennes et les porte aussitôt : deux par passage, la moitié de sa bourse au plus, un passage par quart
+  d'heure, après la réparation et les potions. Les suiveurs d'un groupe de bots en profitent aussi. `BuyGear` ne règle
+  que les bots autonomes.
+- **Achats utiles seulement** : une pièce n'est achetée (bots autonomes compris) que si elle vaut au moins 10 % de plus
+  que ce qu'elle ôterait (`gear::worth_buying`) ; une pièce trouvée est toujours portée au moindre gain.
+- Tests : 105 tests ArchBot (`achat_seulement_si_nettement_mieux`, achats ajoutés à
+  `compagnon_fait_ses_courses_pres_de_son_maitre`) ; `sim bots … companion` passe le joueur chez le marchand d'armes.
+
 ## Non publié — 2026-12-15 (options et sertissages)
 
 - **Valeur de l'exemplaire** : un bot compte ce qu'une pièce apporte vraiment, pas seulement son modèle : options

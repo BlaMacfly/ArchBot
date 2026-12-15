@@ -18,7 +18,7 @@ use crate::world::npc_trade::{self, trade_op};
 use crate::world::npcs::event_function;
 use crate::world::options::fixed_options;
 use crate::world::{equipment, heroic, Player, World, WorldCtx, WorldState};
-use archbot::gear::ItemStats;
+use archbot::gear::{better, worth_buying, ItemStats};
 use archbot::world::{GearOffer, Pos};
 use archcore_net::schema::{self, mini};
 use archcore_net::{build_mini, Fields};
@@ -119,15 +119,15 @@ pub fn replaced(ctx: &WorldCtx, p: &Player, e: &EquipData) -> Vec<ItemStats> {
         .collect()
 }
 
-/// Gain de valeur de la pièce `e` (caractéristiques `new`) si le personnage peut la porter et qu'elle vaut mieux que ce
-/// qu'elle ôterait.
-fn upgrade(ctx: &WorldCtx, p: &Player, e: &EquipData, new: impl FnOnce() -> ItemStats) -> Option<f64> {
+/// Gain de valeur de la pièce `e` (caractéristiques `new`) si le personnage peut la porter et qu'elle convient face à ce
+/// qu'elle ôterait (`wanted` : `better` pour une pièce du sac, `worth_buying` pour un achat).
+fn upgrade(ctx: &WorldCtx, p: &Player, e: &EquipData, new: impl FnOnce() -> ItemStats, wanted: fn(&ItemStats, &[ItemStats]) -> bool) -> Option<f64> {
     let f = &p.factors;
     if !piece(e) || equipment::check(e, f.status[7] as i64, f.ftype[0] as i64, f.ftype[2] as i64, f.ftype[1] as i64).is_err() {
         return None;
     }
     let (new, old) = (new(), replaced(ctx, p, e));
-    archbot::gear::better(&new, &old).then(|| archbot::gear::gain(&new, &old))
+    wanted(&new, &old).then(|| archbot::gear::gain(&new, &old))
 }
 
 /// Pièces à acheter parmi `items` avec `budget` : les plus grands gains de valeur d'abord (puis niveau d'objet le plus
@@ -140,7 +140,7 @@ pub fn choose(ctx: &WorldCtx, p: &Player, items: &[u32], budget: f64) -> Vec<(u3
         .items
         .values()
         .filter_map(|it| ctx.catalog.get(it.tid).and_then(|d| d.equip.as_ref()).map(|e| (it, e)))
-        .filter(|(it, e)| upgrade(ctx, p, e, || item_stats(ctx, p, it, e)).is_some())
+        .filter(|(it, e)| upgrade(ctx, p, e, || item_stats(ctx, p, it, e), better).is_some())
         .flat_map(|(_, e)| {
             let at = equipment::target_part(&p.inventory, e);
             let mut v = equipment::displaced(&p.inventory, &ctx.catalog, e, at);
@@ -153,7 +153,7 @@ pub fn choose(ctx: &WorldCtx, p: &Player, items: &[u32], budget: f64) -> Vec<(u3
         .filter_map(|&tid| {
             let e = ctx.catalog.get(tid)?.equip.as_ref()?;
             let price = gold_price(ctx, tid)?;
-            upgrade(ctx, p, e, || new_stats(ctx, p, tid, e)).map(|gain| (gain, e.level, tid, price, e))
+            upgrade(ctx, p, e, || new_stats(ctx, p, tid, e), worth_buying).map(|gain| (gain, e.level, tid, price, e))
         })
         .collect();
     // Plus grand progrès, puis niveau le plus haut, puis le moins cher.

@@ -115,6 +115,16 @@ pub fn better(new: &ItemStats, replaced: &[ItemStats]) -> bool {
     v >= old - EPS && replaced.iter().all(|r| new.level > r.level)
 }
 
+/// Gain qu'une pièce achetée doit apporter, en part de la valeur de ce qu'elle ôterait.
+const BUY_MIN_GAIN: f64 = 0.1;
+
+/// `new` vaut la peine d'être achetée : nettement mieux (`BUY_MIN_GAIN`) que ce qu'elle ôterait. Une pièce trouvée, elle,
+/// est portée au moindre gain (`better`).
+pub fn worth_buying(new: &ItemStats, replaced: &[ItemStats]) -> bool {
+    let g = gain(new, replaced);
+    g > 0.0 && g >= BUY_MIN_GAIN * replaced_value(replaced)
+}
+
 /// Gain de valeur, pour classer les achats (les plus grands progrès d'abord).
 pub fn gain(new: &ItemStats, replaced: &[ItemStats]) -> f64 {
     new.value() - replaced_value(replaced)
@@ -160,6 +170,15 @@ mod tests {
         assert!((mage[4] - 2.0 * warrior[4]).abs() < 1e-12 && warrior[4] > 0.0);
         // Dextérité : précision et esquive pour tous, dégâts en plus pour l'archer.
         assert!(warrior[3] > 0.0 && stat_weights(ClassKind::Ranged)[3] > warrior[3]);
+    }
+
+    #[test]
+    fn achat_seulement_si_nettement_mieux() {
+        let worn = [armor(10, 20, 0)];
+        assert!(better(&armor(10, 21, 0), &worn) && !worth_buying(&armor(10, 21, 0), &worn), "+5 % : portée, pas achetée");
+        assert!(worth_buying(&armor(10, 22, 0), &worn), "+10 %");
+        assert!(worth_buying(&armor(1, 1, 0), &[]), "partie libre");
+        assert!(!worth_buying(&armor(12, 20, 0), &worn), "seul le niveau d'objet diffère");
     }
 
     #[test]

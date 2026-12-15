@@ -1038,11 +1038,22 @@ impl Brain {
                     out.push(Action::Repair);
                     self.stats.repairs += 1;
                 }
+                Errand::Gear => {
+                    // Achat, puis les pièces achetées portées tout de suite.
+                    out.push(Action::BuyGear);
+                    out.push(Action::EquipUpgrades);
+                    self.stats.gear_visits += 1;
+                }
                 _ => {}
             }
             self.end_errand(now);
             self.nav.clear();
-            self.enter(BotState::Idle, now, if kind == Errand::Repair { "repaired" } else { "shopped" });
+            let done = match kind {
+                Errand::Repair => "repaired",
+                Errand::Gear => "gear bought",
+                _ => "shopped",
+            };
+            self.enter(BotState::Idle, now, done);
             return;
         }
         if self.state != BotState::Exploring || self.nav.goal().is_none_or(|g| g.dist2d(at) > ARRIVAL_TOLERANCE) {
@@ -1450,9 +1461,9 @@ impl Brain {
             return Some((r, Errand::Repair));
         }
         // Équipement meilleur que le sien, payable, chez un marchand à distance de voyage (une place dans le sac).
-        if cfg.buy_gear && self.next_gear.is_none_or(|t| p.now >= t) && !p.me.in_combat {
-            if let Some(g) = p.gear.filter(|g| g.cost > 0 && p.me.money >= g.cost && p.me.free_slots >= 2 && g.at.dist2d(p.me.pos) <= cfg.max_travel_units) {
-                return Some((g.at, Errand::Gear));
+        if cfg.buy_gear {
+            if let Some(at) = self.gear_wanted(p).filter(|at| at.dist2d(p.me.pos) <= cfg.max_travel_units) {
+                return Some((at, Errand::Gear));
             }
         }
         let quest_ok = cfg.quests && self.next_quest.is_none_or(|t| p.now >= t);
@@ -1679,8 +1690,17 @@ impl Brain {
         (low || full || ammo).then_some(m.pos)
     }
 
-    /// Course d'un compagnon (`ArchBot.CompanionErrands`) : réparation, puis marchand, aux mêmes seuils qu'un bot
-    /// autonome, mais seulement s'il suit son maître, que celui-ci est vivant et ne se bat pas, et que la boutique est
+    /// Achat d'équipement voulu : une pièce meilleure que la sienne chez un marchand, de quoi la payer, deux places dans
+    /// le sac, hors combat, `GEAR_COOLDOWN` après le précédent.
+    fn gear_wanted(&self, p: &Perception) -> Option<Pos> {
+        if p.me.in_combat || self.next_gear.is_some_and(|t| p.now < t) {
+            return None;
+        }
+        p.gear.filter(|g| g.cost > 0 && p.me.money >= g.cost && p.me.free_slots >= 2).map(|g| g.at)
+    }
+
+    /// Course d'un compagnon (`ArchBot.CompanionErrands`) : réparation, marchand, puis équipement
+    /// (`ArchBot.CompanionBuyGear`), aux mêmes seuils qu'un bot autonome, mais seulement s'il suit son maître, que celui-ci est vivant et ne se bat pas, et que la boutique est
     /// à `COMPANION_SHOP_RANGE` du maître (en ville) — jamais de voyage loin de lui.
     fn companion_errand(&self, p: &Perception, cfg: &BotConfig, c: &Companion) -> Option<(Pos, Errand)> {
         if !cfg.companion_errands || !matches!(c.order, Order::Follow) {
@@ -1691,7 +1711,10 @@ impl Brain {
         if let Some(r) = self.repair_wanted(p, cfg).filter(near) {
             return Some((r, Errand::Repair));
         }
-        self.shop_wanted(p, cfg).filter(near).map(|m| (m, Errand::Shop))
+        if let Some(m) = self.shop_wanted(p, cfg).filter(near) {
+            return Some((m, Errand::Shop));
+        }
+        self.gear_wanted(p).filter(|_| cfg.companion_buy_gear).filter(near).map(|at| (at, Errand::Gear))
     }
 
     /// Fin d'une course (faite, trop longue ou impossible) : la suivante du même motif attend `ERRAND_COOLDOWN`.

@@ -395,6 +395,28 @@ fn compagnon_fait_ses_courses_pres_de_son_maitre() {
     assert_eq!((sim.repairs, sim.shops), (1, 0), "une réparation, pas d'achat ; trace : {:?}", sim.trace);
     assert!(sim.me.pos.dist2d(Pos::new(1000.0, 0.0, 0.0)) <= 450.0, "revenu suivre son maître : {:?}", sim.me.pos);
 
+    // Une pièce meilleure en vente près du maître : potions d'abord, puis l'achat, une fois ; portée, et le suivi reprend.
+    let achat = |cost: u64, shop_x: f32, c: BotConfig| {
+        let mut sim = compagnon();
+        sim.gear_shop = Some(GearOffer { at: Pos::new(shop_x, 0.0, 500.0), cost });
+        sim.master.as_mut().unwrap().pos = Pos::new(1000.0, 0.0, 0.0);
+        let mut brain = Brain::new(44);
+        brain.hire(42, "Maitre", 300.0, (0, 1), sim.now());
+        sim.run(&mut brain, &c, 120.0, 0.5);
+        assert!(sim.me.pos.dist2d(Pos::new(1000.0, 0.0, 0.0)) <= 450.0, "auprès de son maître : {:?}", sim.me.pos);
+        (sim.shops, sim.gear_bought, sim.actions.get("gear_buy").copied().unwrap_or(0), sim.actions.get("equip").copied().unwrap_or(0))
+    };
+    let (shops, bought, visits, equips) = achat(400, 2500.0, cfg());
+    assert_eq!((shops, bought, visits), (1, 1, 1));
+    assert!(equips >= 1);
+    // Trop chère, trop loin du maître, ou réglage désactivé : les potions seulement.
+    assert_eq!(achat(1_000_000, 2500.0, cfg()).2, 0, "trop chère");
+    assert_eq!(achat(400, 5000.0, cfg()).2, 0, "à 4000 du maître");
+    let (shops, _, visits, _) = achat(400, 2500.0, BotConfig { companion_buy_gear: false, ..cfg() });
+    assert_eq!((shops, visits), (1, 0), "CompanionBuyGear = 0");
+    // `BuyGear` ne règle que les bots autonomes.
+    assert_eq!(achat(400, 2500.0, BotConfig { buy_gear: false, ..cfg() }).1, 1);
+
     // Réglage désactivé.
     let mut sim = compagnon();
     sim.master.as_mut().unwrap().pos = Pos::new(1000.0, 0.0, 0.0);

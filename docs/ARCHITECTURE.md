@@ -83,7 +83,7 @@ Priorités d'un tour, de la plus haute à la plus basse :
 | achat de quête | autonome, au calme : quête en cours dont seul manque l'objet à rapporter, vendu en or (`QuestView::purchase` : marchand le plus proche, coût prévu taxe comprise), de quoi le payer et une place dans le sac, marchand à `MaxTravelUnits` au plus → avant le ramassage, course jusqu'au marchand ; à 450 unités, `Action::BuyForQuest` (la boutique rejouée, par piles) ; manqué, l'achat de cette quête attend dix minutes |
 | ramassage | autonome, au calme : quête en cours qui demande un objet à prendre sur un objet du monde (`QuestView::gather`, à `MaxTravelUnits` au plus) et une place dans le sac → après le marchand, avant une nouvelle quête, course jusqu'à l'objet du monde ; à 450 unités, `Action::GatherQuest` (op 11 rejouée par l'hôte, un exemplaire) puis 5 s sur place (barre du client) ; 2 s entre deux ramassages ; douze ramassages d'une même quête en dix minutes → objet laissé de côté dix minutes |
 | repos | PV < `RestHpPercent` sans agresseur : immobile jusqu'à `RestUntilPercent` (régénération du serveur) |
-| course de compagnon | compagnon qui suit son maître (`Follow`, pas `Stay`), au calme, maître vivant et hors combat, `CompanionErrands` : réparation puis marchand aux mêmes seuils qu'un bot autonome, seulement si la boutique est à 3000 unités du maître (`COMPANION_SHOP_RANGE`) et à 4500 de lui-même (l'hôte ne lui propose que celles-là, revues toutes les 15 s) ; marche jusqu'à elle, à 450 unités `Action::Shop` ou `Action::Repair`, puis reprend le suivi ; abandonnée si le maître s'éloigne à plus de 4500 unités de la boutique, disparaît ou meurt, ou au bout de 3 min |
+| course de compagnon | compagnon qui suit son maître (`Follow`, pas `Stay`), au calme, maître vivant et hors combat, `CompanionErrands` : réparation, marchand, puis achat d'équipement (`CompanionBuyGear`) aux mêmes seuils qu'un bot autonome, seulement si la boutique est à 3000 unités du maître (`COMPANION_SHOP_RANGE`) et à 4500 de lui-même (l'hôte ne lui propose que celles-là, revues toutes les 15 s) ; marche jusqu'à elle, à 450 unités `Action::Shop`, `Action::Repair` ou `Action::BuyGear` (puis `EquipUpgrades`), puis reprend le suivi ; abandonnée si le maître s'éloigne à plus de 4500 unités de la boutique, disparaît ou meurt, ou au bout de 3 min |
 | mode | compagnon : suivi en formation (arc derrière le maître), `Stay` ; autonome : exploration |
 
 Une cible dont les PV ne baissent pas en 25 s est écartée 90 s (cible inaccessible).
@@ -222,7 +222,9 @@ force 0,114 au tir, intelligence 0,41 en magie —, plus 8 PV par constitution, 
 de la dextérité) ; à valeur égale, le niveau d'objet départage. `gear::stats` compte ce que l'exemplaire apporte
 vraiment : renforcement et pierres d'esprit (`convert::effective`), options tirées, options de ses runes et options
 liées, appliqués par ArchCore lui-même (`with_equipment`, `OptionCatalog::apply`) au personnage sans équipement, si
-bien que la valeur d'une pièce ne dépend pas de ce qui est porté. La même règle sert à porter le butin (`EquipUpgrades`) et à ne pas vendre une pièce
+bien que la valeur d'une pièce ne dépend pas de ce qui est porté. Un achat demande un gain d'au moins
+10 % de la valeur de ce que la pièce ôterait (`gear::worth_buying`) ; une pièce trouvée est portée au moindre gain. La
+même règle sert à porter le butin (`EquipUpgrades`) et à ne pas vendre une pièce
 meilleure. Pour chaque bot autonome, refait chaque minute : le marchand le plus proche qui en vend une
 payable avec la moitié de sa bourse (`Perception::gear`). `Action::BuyGear` rejoue la boutique (0x32) et achète au
 plus deux pièces, le plus grand gain de valeur d'abord, une par partie, sans deux pièces qui se gênent ni une partie pour

@@ -169,7 +169,7 @@ async fn slash(world: &Arc<World>, st: &mut WorldState, m: &mut Manager, sid: u3
         "help" | "aide" => {
             let mut text = "ArchBot : /bot list, /bot hire [nom], /bot dismiss [nom], /bot follow [d] | stay | come | attack | passive | defensive | aggressive | stop | status".to_string();
             if admin {
-                text.push_str("\n/bot stats, /bot spawn <n>, /bot despawn <n|all>, /bot population <n>");
+                text.push_str("\n/bot stats, /bot spawn <n>, /bot despawn <n|all>, /bot population <n>, /bot reset <nom|all>");
             }
             send_system(st, sid, &text);
         }
@@ -302,7 +302,40 @@ async fn slash(world: &Arc<World>, st: &mut WorldState, m: &mut Manager, sid: u3
             };
             send_system(st, sid, &format!("Population de bots autonomes visée : {n}{hour}{note}."));
         }
-        "stats" | "spawn" | "despawn" | "population" => {
+        "reset" if admin => {
+            // /bot reset <nom> | all confirm : personnages supprimés, remplacés par de nouveaux.
+            let arg = args.get(1).copied().unwrap_or("");
+            if arg.eq_ignore_ascii_case("all") {
+                let n = m.autonomous_count() + m.pool.len();
+                if !args.get(2).is_some_and(|v| v.eq_ignore_ascii_case("confirm")) {
+                    send_system(st, sid, &format!("{n} bot(s) seraient remis à zéro (personnages supprimés, remplacés par de nouveaux ; compagnons engagés gardés). Pour le faire : /bot reset all confirm"));
+                    return Ok(());
+                }
+                let done = m.reset_all(world, st).await;
+                send_system(st, sid, &format!("{done} bot(s) remis à zéro ; de nouveaux personnages entrent en jeu (population visée {}).", m.target_population));
+                return Ok(());
+            }
+            if arg.is_empty() {
+                send_system(st, sid, "Usage : /bot reset <nom> | all (remplace un bot, ou tous, par de nouveaux personnages).");
+                return Ok(());
+            }
+            if let Some(bsid) = st.by_name(arg).filter(|s| m.is_bot(*s)) {
+                let bot_name = m.bots.get(&bsid).map(|e| e.name.clone()).unwrap_or_default();
+                if m.hired(bsid) {
+                    send_system(st, sid, &format!("{bot_name} est le compagnon d'un joueur : renvoyez-le d'abord (/bot dismiss)."));
+                } else {
+                    m.reset(world, st, bsid).await;
+                    send_system(st, sid, &format!("{bot_name} remis à zéro ; un autre bot prendra sa place."));
+                }
+            } else if let Some(i) = m.pool.iter().position(|r| r.name.eq_ignore_ascii_case(arg)) {
+                let row = m.pool.remove(i);
+                m.erase(world, &row).await;
+                send_system(st, sid, &format!("{} remis à zéro (il n'était pas en jeu).", row.name));
+            } else {
+                send_system(st, sid, "Aucun bot de ce nom.");
+            }
+        }
+        "stats" | "spawn" | "despawn" | "population" | "reset" => {
             send_system(st, sid, &format!("Niveau MJ {} requis pour cette commande.", m.cfg.command_level));
         }
         other => match commands::parse(other) {

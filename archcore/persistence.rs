@@ -76,9 +76,10 @@ pub async fn touch(db: &Databases, character_id: u32, kills: u32, deaths: u32) -
     Ok(())
 }
 
-/// Bot non persistant : son personnage est marqué supprimé (comme une suppression par le joueur), sa ligne retirée.
+/// Bot non persistant ou remis à zéro : son personnage est marqué supprimé et son nom rendu libre (comme une suppression
+/// par le joueur, `login.rs`), sa ligne retirée.
 pub async fn forget(db: &Databases, character_id: u32) -> anyhow::Result<()> {
-    db.characters.exec("UPDATE characters SET deleted_at = NOW() WHERE id = ?", (character_id,)).await?;
+    db.characters.exec("UPDATE characters SET deleted_at = NOW(), name = CONCAT(LEFT(name, 47 - CHAR_LENGTH(id)), '#', id) WHERE id = ?", (character_id,)).await?;
     db.characters.exec("DELETE FROM archbot_character WHERE character_id = ?", (character_id,)).await?;
     Ok(())
 }

@@ -69,6 +69,17 @@ ArchBot.SpawnIntervalMs = 1000
 ArchBot.MinLevel = 1
 ArchBot.MaxLevel = 10
 
+#    ArchBot.ResetLevel
+#        Niveau auquel un bot autonome est remis à zéro (0 à 120 ; 0 = jamais) :
+#        au calme, il quitte le monde, son personnage est supprimé, et un autre
+#        bot prend sa place : un personnage de la réserve sous ce niveau, sinon
+#        un nouveau (niveau tiré de MinLevel à MaxLevel). Un par minute au plus
+#        parmi les bots en jeu ; ni les compagnons engagés, ni les bots groupés avec un joueur.
+#        Doit dépasser MaxLevel. /bot reset <nom|all> le fait à la main.
+#        Défaut : 0
+
+ArchBot.ResetLevel = 0
+
 #    ArchBot.Classes
 #        TID des modèles jouables permis, séparés par des virgules (ceux de
 #        l'écran de création : 96 Knight, 1 Archer, 6 Mage, 4 Berserker, 8 Hunter,
@@ -239,8 +250,8 @@ ArchBot.BotPartyMinutes = 30
 
 #    ArchBot.BuyGear
 #        1 : un bot autonome va chez le marchand d'armes ou d'armures le plus
-#        proche qui vend une pièce valant mieux que la sienne (d'après ses
-#        caractéristiques) et l'achète (deux pièces au plus par passage, la
+#        proche qui vend une pièce valant nettement mieux que la sienne (10 %
+#        au moins, caractéristiques et options comprises) et l'achète (deux pièces au plus par passage, la
 #        moitié de sa bourse au plus, un passage tous les quarts d'heure), puis
 #        la porte.
 #        Défaut : 1
@@ -282,6 +293,15 @@ ArchBot.RepairBelowPercent = 20
 #        Défaut : 1
 
 ArchBot.CompanionErrands = 1
+
+#    ArchBot.CompanionBuyGear
+#        1 : pendant ces courses, un compagnon achète aussi avec son propre or
+#        les pièces d'équipement nettement meilleures que les siennes (deux au
+#        plus par passage, la moitié de sa bourse au plus, un passage tous les
+#        quarts d'heure), puis les porte. Sans effet si CompanionErrands vaut 0.
+#        Défaut : 1
+
+ArchBot.CompanionBuyGear = 1
 
 #    ArchBot.HealAllies
 #        1 : un bot soigne les membres de son groupe (et le maître d'un
@@ -436,7 +456,7 @@ ArchBot.FarTickDivisor = 4
 #
 #    ArchBot.CommandLevel
 #        Niveau MJ requis pour /bot stats, /bot spawn, /bot despawn et
-#        /bot population (0 : commandes désactivées). /bot hire et les ordres aux
+#        /bot population, /bot reset (0 : commandes désactivées). /bot hire et les ordres aux
 #        compagnons sont ouverts à tous les joueurs.
 #        Défaut : 2
 

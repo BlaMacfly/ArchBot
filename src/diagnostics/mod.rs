@@ -21,6 +21,8 @@ pub struct Metrics {
     pub bots: usize,
     pub spawned: u64,
     pub despawned: u64,
+    /// Bots remis à zéro (`ArchBot.ResetLevel`, `/bot reset`).
+    pub resets: u64,
     pub kills: u64,
     pub deaths: u64,
     /// Niveaux et expérience gagnés par les bots (64 bits, comme l'expérience d'ArchCore).
@@ -108,8 +110,8 @@ impl Metrics {
         actions.sort();
         lines.push(format!("Actions : {}", if actions.is_empty() { "aucune".to_string() } else { actions.join(", ") }));
         lines.push(format!(
-            "Entrées {}, sorties {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, trajets en portail {}, passages chez le marchand {}, réparations {}, quêtes prises {}, rendues {} et abandonnées {}, soins d'allié {}, renforcements {}, groupes de bots formés {} et dissous {}, pensées {}, erreurs {}",
-            self.spawned, self.despawned, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.portal_trips, self.shop_visits, self.repairs, self.quests_taken, self.quests_done, self.quests_abandoned, self.ally_heals, self.buffs, self.bot_parties_formed, self.bot_parties_ended, self.thoughts, self.errors
+            "Entrées {}, sorties {}, remises à zéro {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, trajets en portail {}, passages chez le marchand {}, réparations {}, quêtes prises {}, rendues {} et abandonnées {}, soins d'allié {}, renforcements {}, groupes de bots formés {} et dissous {}, pensées {}, erreurs {}",
+            self.spawned, self.despawned, self.resets, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.portal_trips, self.shop_visits, self.repairs, self.quests_taken, self.quests_done, self.quests_abandoned, self.ally_heals, self.buffs, self.bot_parties_formed, self.bot_parties_ended, self.thoughts, self.errors
         ));
         if self.chat_requests > 0 {
             lines.push(format!("API Claude : requêtes {}, réponses {}, échecs {}", self.chat_requests, self.chat_replies, self.chat_errors));

@@ -53,6 +53,11 @@ pub fn session_length(rng: &mut impl Rng, rotation_minutes: u64) -> Option<Durat
     Some(Duration::from_secs(rng.gen_range(secs / 2..=secs * 3 / 2)))
 }
 
+/// Un bot de niveau `level` est à remettre à zéro (`ArchBot.ResetLevel`, 0 : jamais).
+pub fn due_for_reset(level: i32, reset_level: i32) -> bool {
+    reset_level > 0 && level >= reset_level
+}
+
 /// Un bot autonome candidat au départ quand la population visée baisse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Leaver {

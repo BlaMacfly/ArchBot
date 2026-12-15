@@ -22,6 +22,9 @@ pub struct BotConfig {
     pub initial_population: usize,
     /// `ArchBot.SpawnIntervalMs` : délai entre deux entrées en jeu (une par intervalle).
     pub spawn_interval_ms: u64,
+    /// `ArchBot.ResetLevel` : niveau auquel un bot autonome est remis à zéro (il quitte le monde pour de bon ; un
+    /// autre personnage de la réserve, sinon un nouveau de `MinLevel` à `MaxLevel`, prend sa place) ; 0 : jamais.
+    pub reset_level: i32,
     /// `ArchBot.MinLevel`, `ArchBot.MaxLevel` : niveau tiré à la création d'un bot autonome (0 : niveau du modèle).
     pub min_level: i32,
     pub max_level: i32,
@@ -81,6 +84,9 @@ pub struct BotConfig {
     /// `ArchBot.CompanionErrands` : un compagnon va chez le marchand ou le réparateur quand son maître est près d'une
     /// boutique (en ville), puis revient le suivre.
     pub companion_errands: bool,
+    /// `ArchBot.CompanionBuyGear` : pendant ces courses, un compagnon achète aussi les pièces d'équipement meilleures
+    /// que les siennes (sans effet si `CompanionErrands` vaut 0).
+    pub companion_buy_gear: bool,
     /// `ArchBot.RepairBelowPercent` : durabilité restante (pour cent) d'un objet porté sous laquelle il y va.
     pub repair_below_pct: f64,
     /// `ArchBot.HealAllies` : un bot soigne et renforce les membres de son groupe et le maître d'un compagnon.
@@ -144,6 +150,7 @@ impl Default for BotConfig {
             max_bots: 100,
             initial_population: 20,
             spawn_interval_ms: 1000,
+            reset_level: 0,
             min_level: 1,
             max_level: 10,
             classes: Vec::new(),
@@ -169,6 +176,7 @@ impl Default for BotConfig {
             buy_gear: true,
             travel_scrolls: true,
             companion_errands: true,
+            companion_buy_gear: true,
             bot_parties: true,
             bot_party_size: 3,
             bot_party_minutes: 30,
@@ -216,6 +224,7 @@ pub const KEYS: &[&str] = &[
     "ArchBot.SpawnIntervalMs",
     "ArchBot.MinLevel",
     "ArchBot.MaxLevel",
+    "ArchBot.ResetLevel",
     "ArchBot.Classes",
     "ArchBot.AllowCombat",
     "ArchBot.AllowLoot",
@@ -243,6 +252,7 @@ pub const KEYS: &[&str] = &[
     "ArchBot.BotPartyMinutes",
     "ArchBot.RepairBelowPercent",
     "ArchBot.CompanionErrands",
+    "ArchBot.CompanionBuyGear",
     "ArchBot.HealAllies",
     "ArchBot.Buffs",
     "ArchBot.TargetLevelBelow",
@@ -387,6 +397,15 @@ impl BotConfig {
             r.warnings.push(format!("ArchBot.MaxLevel = {max_level} sous ArchBot.MinLevel = {min_level} : aligné"));
             max_level = min_level;
         }
+        // Un nouveau bot naît au plus au niveau max_level (celui du modèle, 1 au moins, s'il vaut 0) : le seuil doit être
+        // au-dessus, sinon chaque bot créé serait remis à zéro aussitôt.
+        let mut reset_level = r.bounded("ArchBot.ResetLevel", d.reset_level, 0, 120);
+        if reset_level > 0 && reset_level <= max_level.max(1) {
+            let floor = max_level.max(1) + 1;
+            let fixed = if floor > 120 { 0 } else { floor };
+            r.warnings.push(format!("ArchBot.ResetLevel = {reset_level} ne dépasse pas ArchBot.MaxLevel = {max_level} : {}", if fixed == 0 { "désactivé".to_string() } else { format!("porté à {fixed}") }));
+            reset_level = fixed;
+        }
         let rest_hp_pct = r.bounded("ArchBot.RestHpPercent", d.rest_hp_pct, 0.0, 100.0);
         let mut rest_until_pct = r.bounded("ArchBot.RestUntilPercent", d.rest_until_pct, 0.0, 100.0);
         if rest_until_pct < rest_hp_pct {
@@ -406,6 +425,7 @@ impl BotConfig {
             max_bots,
             initial_population,
             spawn_interval_ms: r.bounded("ArchBot.SpawnIntervalMs", d.spawn_interval_ms, 100, 600_000),
+            reset_level,
             min_level,
             max_level,
             classes: r.list("ArchBot.Classes"),
@@ -431,6 +451,7 @@ impl BotConfig {
             buy_gear: r.flag("ArchBot.BuyGear", d.buy_gear),
             travel_scrolls: r.flag("ArchBot.TravelScrolls", d.travel_scrolls),
             companion_errands: r.flag("ArchBot.CompanionErrands", d.companion_errands),
+            companion_buy_gear: r.flag("ArchBot.CompanionBuyGear", d.companion_buy_gear),
             bot_parties: r.flag("ArchBot.BotParties", d.bot_parties),
             bot_party_size: r.bounded("ArchBot.BotPartySize", d.bot_party_size, 2, 5),
             bot_party_minutes: r.bounded("ArchBot.BotPartyMinutes", d.bot_party_minutes, 5, 240),
@@ -568,6 +589,20 @@ mod tests {
         assert_eq!((c.rest_hp_pct, c.rest_until_pct), (90.0, 90.0));
         assert_eq!(p.unknown, vec!["ArchBot.Typo".to_string()]);
         assert_eq!(p.warnings.len(), 6, "{:?}", p.warnings);
+    }
+
+    #[test]
+    fn niveau_de_remise_a_zero() {
+        let level = |text: &str| {
+            let p = BotConfig::from_conf_text(text);
+            (p.config.reset_level, p.warnings.len())
+        };
+        assert_eq!(level(""), (0, 0), "désactivé par défaut");
+        assert_eq!(level("ArchBot.MaxLevel = 10\nArchBot.ResetLevel = 50\n"), (50, 0));
+        // Un seuil que les nouveaux bots atteindraient à la création les remettrait à zéro sans fin.
+        assert_eq!(level("ArchBot.MaxLevel = 10\nArchBot.ResetLevel = 10\n"), (11, 1));
+        assert_eq!(level("ArchBot.MinLevel = 0\nArchBot.MaxLevel = 0\nArchBot.ResetLevel = 1\n"), (2, 1));
+        assert_eq!(level("ArchBot.MaxLevel = 120\nArchBot.ResetLevel = 120\n"), (0, 1));
     }
 
     #[test]

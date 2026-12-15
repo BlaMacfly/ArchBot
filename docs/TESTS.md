@@ -264,6 +264,18 @@ test privés de leurs potions de vie : le joueur passe en ville, Geidrond ouvre 
 course : le point est « NOT RUN ». La réparation d'un compagnon n'a pas été vue en jeu (couverte
 par le scénario du moteur).
 
+Remise à zéro des bots (16 décembre 2026). `sim bots … reset` 7/7 : compagnon engagé refusé, Muthyn remis à zéro et
+remplacé, `all` sans `confirm` sans effet, puis 98 bots remis à zéro et remplacés par de nouveaux personnages, le
+compagnon gardé ; en base, 99 personnages marqués supprimés. `ResetLevel = 5`, `MaxLevel = 3`, 20 bots, 9 min : les bots
+de la réserve au niveau 5 ou plus écartés à l'entrée, puis Reihaesos, Huzym et Hiazuthhod remplacés après avoir atteint
+le niveau 5 (aussitôt, ou à la fin du combat) ; 0 erreur.
+
+Achat d'équipement des compagnons (16 décembre 2026) : `sim bots … companion test test Testeur 1`, Geidrond (niveau 6)
+avec une Short Sword et sans arme de rechange : 15 s après l'arrivée du joueur près de Shorty, il achète une Mace (2000)
+et la porte (9/9, potions en nombre : course chez Darryl « NOT RUN »). Dans un autre essai, monté en niveau, il achète
+une Slaymore (6000) et la porte. 20 bots, 10 min : 3 pièces achetées (Krishaegu, Cadamern), 233 victoires, 0 erreur.
+`sim bots` 18/18 ; 422 tests ArchCore, 106 tests ArchBot.
+
 Options et sertissages (15 décembre 2026, 20 bots, 10 min) : 45 changements d'équipement, chacun un gain, 0 erreur ;
 deux changements sur une même partie pour Shithia seulement (torse et jambes), des gains successifs. Au niveau 6, Shithia,
 Cybrudrun et Kretyth portent les pièces de la récompense de palier (niveau d'objet 1, runes serties : +17 à +35 au
