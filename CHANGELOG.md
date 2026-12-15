@@ -1,5 +1,19 @@
 # Journal des versions
 
+## Non publié — 2026-12-15 (options et sertissages)
+
+- **Valeur de l'exemplaire** : un bot compte ce qu'une pièce apporte vraiment, pas seulement son modèle : options
+  tirées, renforcement, pierres d'esprit, options des runes et options liées, appliqués par les fonctions d'ArchCore
+  (`convert::effective`, `with_equipment`, `OptionCatalog::apply`) au personnage sans équipement. Entre deux armes du
+  même modèle, il porte et garde celle aux meilleures options. Les pièces d'une boutique comptent leurs options fixes.
+- Nouveaux termes : PM, résistance physique, blocage des compétences, esquive des options, vitesse d'attaque d'une
+  pièce autre que l'arme. Les PV valent un dixième de point (un cinquième avant), d'après les paliers de la table
+  d'options d'origine (1 à 24 points de dégâts, 10 à 240 PV).
+- **Correctif** : la constitution et la sagesse comptent de nouveau. Le journal précédent disait qu'elles n'entraient
+  dans aucune formule d'ArchCore : c'est faux, `character::derive_points` donne 8 PV par constitution et 5,38 PM par
+  sagesse. La dextérité compte aussi pour la précision et l'esquive (`character::ratings`).
+- Tests : 104 tests ArchBot (`options_de_l_exemplaire`).
+
 ## Non publié — 2026-12-15 (courses des compagnons)
 
 - **Courses des compagnons** (`ArchBot.CompanionErrands`, 1 par défaut) : un compagnon qui suit son maître va chez

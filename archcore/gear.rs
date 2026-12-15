@@ -2,7 +2,8 @@
 //! portées, et passage en boutique.
 //!
 //! Une pièce est meilleure si elle vaut plus que tout ce qu'elle ôterait (l'occupant de sa partie, et l'autre main pour
-//! une arme à deux mains), d'après ses caractéristiques (`archbot::gear`), et le personnage doit pouvoir la porter
+//! une arme à deux mains), d'après tout ce que l'exemplaire apporte (`archbot::gear` : modèle, renforcement, sertissages,
+//! options), et le personnage doit pouvoir la porter
 //! (niveau, race, classe, sexe). Le
 //! passage rejoue les paquets du client (AgcmEventNPCTrade, 0x32 : ouverture, achat, fermeture) ; prix, taxe, portée du
 //! PNJ et place dans le sac restent ceux de `npc_trade.rs`. Les pièces achetées sont portées par `EquipUpgrades`.
@@ -10,9 +11,13 @@
 use super::merchant::{approach, gold_price, held, trade_packet, SHOP_RANGE};
 use super::perception::to_pos;
 use crate::info;
+use crate::character::make_factors;
+use crate::world::convert::{self, ItemConvert};
+use crate::world::items::{EquipData, InventoryItem};
 use crate::world::npc_trade::{self, trade_op};
 use crate::world::npcs::event_function;
-use crate::world::{equipment, Player, World, WorldCtx, WorldState};
+use crate::world::options::fixed_options;
+use crate::world::{equipment, heroic, Player, World, WorldCtx, WorldState};
 use archbot::gear::ItemStats;
 use archbot::world::{GearOffer, Pos};
 use archcore_net::schema::{self, mini};
@@ -41,7 +46,7 @@ pub struct GearShops {
 }
 
 /// Pièce d'équipement qu'un bot peut porter (ni monture ni arme montée).
-fn piece(e: &crate::world::items::EquipData) -> bool {
+fn piece(e: &EquipData) -> bool {
     e.kind != equipment::KIND_MOUNT && e.part != equipment::part::RIDE && e.part != equipment::part::LANCER
 }
 
@@ -50,46 +55,79 @@ pub fn wearer(p: &Player) -> archbot::ClassKind {
     archbot::ClassKind::from_archlord(p.factors.ftype[2])
 }
 
-/// Caractéristiques de base d'une pièce vue par un porteur de classe `class`, pour `archbot::gear`.
-pub fn stats(e: &crate::world::items::EquipData, class: archbot::ClassKind) -> ItemStats {
-    let elem = e.spirit_damage.iter().fold((0, 0), |a, d| (a.0 + d.0, a.1 + d.1));
+/// Ce que la pièce `e` apporte à `p`, pour `archbot::gear` : modèle, renforcement et pierres (`convert::effective`),
+/// options de l'exemplaire, de ses runes et options liées (celles de `equipment::worn_options`), appliqués par ArchCore
+/// au personnage sans équipement. Les options à déclenchement ne comptent que pour l'esquive.
+pub fn stats(ctx: &WorldCtx, p: &Player, e: &EquipData, conv: &ItemConvert, options: &[u16]) -> ItemStats {
+    let Some(tpl) = ctx.templates.get(p.current_tid()).or_else(|| ctx.templates.get(p.ch.template_id)) else {
+        return ItemStats { level: e.level, ..Default::default() };
+    };
+    let class = wearer(p);
+    let eff = convert::effective(&ctx.convert, e, conv, |tid| ctx.catalog.get(tid).and_then(|d| d.stone));
+    let mut tids = options.to_vec();
+    tids.extend(conv.filled.iter().filter_map(|t| ctx.catalog.get(*t)).flat_map(|d| d.option_tids.iter().copied()));
+    tids.extend(e.link_ids.iter().filter_map(|l| ctx.options.linked(*l, p.ch.level as i64)));
+    let bare = make_factors(tpl, Some(&p.ch));
+    let mut f = equipment::with_equipment(bare.clone(), std::slice::from_ref(&eff));
+    ctx.options.apply(&mut f, &tids);
+    let mods = ctx.options.gear(&tids).mods;
+    let extra = |v: &[i32; 15], b: &[i32; 15]| (1..=8).chain([heroic::ATTR]).map(|i| v[i] - b[i]).sum::<i32>();
+    let stat_bonus = [0usize, 1, 2, 3, 6].map(|i| (f.status[i] - bare.status[i]) / 100);
+    let weapon = e.kind == equipment::KIND_WEAPON;
+    // Coup moyen du personnage nu, pour la vitesse d'attaque d'une pièce qui n'est pas l'arme.
+    let hit = f64::from(bare.damage_min[0] + bare.damage_max[0]) / 2.0;
+    let haste = if weapon { 0.0 } else { f64::from(f.attack[2] - bare.attack[2]) / 60.0 * hit };
     ItemStats {
         level: e.level,
-        weapon: e.kind == equipment::KIND_WEAPON,
-        damage: (e.min_damage, e.max_damage.max(e.min_damage)),
-        extra_damage: (elem.0 + e.heroic_min, elem.1 + e.heroic_max.max(e.heroic_min)),
-        atk_speed: e.atk_speed,
-        defense: e.defense,
-        elem_defense: e.spirit_defense.iter().sum(),
-        heroic_defense: e.heroic_def,
-        hp: e.hp,
-        ar: e.ar,
-        pdr: e.pdr,
-        block: e.block_rate,
-        stat_bonus: e.stat_bonus,
+        weapon,
+        damage: (f.damage_min[0] - bare.damage_min[0], f.damage_max[0] - bare.damage_max[0]),
+        extra_damage: (extra(&f.damage_min, &bare.damage_min), extra(&f.damage_max, &bare.damage_max)),
+        atk_speed: if weapon { f.attack[2] } else { 0 },
+        defense: f.defense_point[0] - bare.defense_point[0],
+        elem_defense: (1..=8).map(|i| f.defense_point[i] - bare.defense_point[i]).sum(),
+        heroic_defense: f.defense_point[heroic::ATTR] - bare.defense_point[heroic::ATTR],
+        hp: f.point_max[0] - bare.point_max[0],
+        mp: f.point_max[1] - bare.point_max[1],
+        ar: f.point_max[8] - bare.point_max[8],
+        pdr: f.point_max[9] - bare.point_max[9] + mods.evade.max(mods.dodge).round() as i32,
+        block: f.defense_rate[9] - bare.defense_rate[9],
+        resist: f.defense_rate[0] - bare.defense_rate[0],
+        skill_block: f.defense_rate[10] - bare.defense_rate[10],
+        haste,
+        stat_bonus,
         wearer: class,
     }
 }
 
-/// Caractéristiques de ce que porter `e` ôterait (vide : la partie est libre).
-pub fn replaced(ctx: &WorldCtx, p: &Player, e: &crate::world::items::EquipData) -> Vec<ItemStats> {
+/// Ce que l'exemplaire `it`, du modèle `e`, apporte à `p`.
+pub fn item_stats(ctx: &WorldCtx, p: &Player, it: &InventoryItem, e: &EquipData) -> ItemStats {
+    stats(ctx, p, e, &it.conv, &it.options)
+}
+
+/// Pièce neuve d'une boutique : options fixes de son modèle seulement.
+fn new_stats(ctx: &WorldCtx, p: &Player, tid: u32, e: &EquipData) -> ItemStats {
+    stats(ctx, p, e, &ItemConvert::default(), fixed_options(&ctx.catalog, tid).unwrap_or(&[]))
+}
+
+/// Ce qu'apportent les pièces que porter `e` ôterait (vide : la partie est libre).
+pub fn replaced(ctx: &WorldCtx, p: &Player, e: &EquipData) -> Vec<ItemStats> {
     let at = equipment::target_part(&p.inventory, e);
     equipment::displaced(&p.inventory, &ctx.catalog, e, at)
         .iter()
         .filter_map(|part| p.inventory.equipment.get(part))
-        .filter_map(|w| ctx.catalog.get(w.tid).and_then(|d| d.equip.as_ref()).map(|e| stats(e, wearer(p))))
+        .filter_map(|w| ctx.catalog.get(w.tid).and_then(|d| d.equip.as_ref()).map(|e| item_stats(ctx, p, w, e)))
         .collect()
 }
 
-/// `e` est permise au personnage et vaut mieux que ce qu'elle ôterait.
-pub fn upgrade(ctx: &WorldCtx, p: &Player, e: &crate::world::items::EquipData) -> bool {
+/// Gain de valeur de la pièce `e` (caractéristiques `new`) si le personnage peut la porter et qu'elle vaut mieux que ce
+/// qu'elle ôterait.
+fn upgrade(ctx: &WorldCtx, p: &Player, e: &EquipData, new: impl FnOnce() -> ItemStats) -> Option<f64> {
     let f = &p.factors;
-    piece(e) && equipment::check(e, f.status[7] as i64, f.ftype[0] as i64, f.ftype[2] as i64, f.ftype[1] as i64).is_ok() && archbot::gear::better(&stats(e, wearer(p)), &replaced(ctx, p, e))
-}
-
-/// Gain de valeur de `e` sur ce qu'elle ôterait.
-pub fn gain(ctx: &WorldCtx, p: &Player, e: &crate::world::items::EquipData) -> f64 {
-    archbot::gear::gain(&stats(e, wearer(p)), &replaced(ctx, p, e))
+    if !piece(e) || equipment::check(e, f.status[7] as i64, f.ftype[0] as i64, f.ftype[2] as i64, f.ftype[1] as i64).is_err() {
+        return None;
+    }
+    let (new, old) = (new(), replaced(ctx, p, e));
+    archbot::gear::better(&new, &old).then(|| archbot::gear::gain(&new, &old))
 }
 
 /// Pièces à acheter parmi `items` avec `budget` : les plus grands gains de valeur d'abord (puis niveau d'objet le plus
@@ -101,21 +139,21 @@ pub fn choose(ctx: &WorldCtx, p: &Player, items: &[u32], budget: f64) -> Vec<(u3
         .inventory
         .items
         .values()
-        .filter_map(|it| ctx.catalog.get(it.tid).and_then(|d| d.equip.as_ref()))
-        .filter(|e| upgrade(ctx, p, e))
-        .flat_map(|e| {
+        .filter_map(|it| ctx.catalog.get(it.tid).and_then(|d| d.equip.as_ref()).map(|e| (it, e)))
+        .filter(|(it, e)| upgrade(ctx, p, e, || item_stats(ctx, p, it, e)).is_some())
+        .flat_map(|(_, e)| {
             let at = equipment::target_part(&p.inventory, e);
             let mut v = equipment::displaced(&p.inventory, &ctx.catalog, e, at);
             v.push(at);
             v
         })
         .collect();
-    let mut cands: Vec<(f64, i64, u32, i64, &crate::world::items::EquipData)> = items
+    let mut cands: Vec<(f64, i64, u32, i64, &EquipData)> = items
         .iter()
         .filter_map(|&tid| {
             let e = ctx.catalog.get(tid)?.equip.as_ref()?;
             let price = gold_price(ctx, tid)?;
-            upgrade(ctx, p, e).then(|| (gain(ctx, p, e), e.level, tid, price, e))
+            upgrade(ctx, p, e, || new_stats(ctx, p, tid, e)).map(|gain| (gain, e.level, tid, price, e))
         })
         .collect();
     // Plus grand progrès, puis niveau le plus haut, puis le moins cher.

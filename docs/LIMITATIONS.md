@@ -8,12 +8,12 @@
   sans usage, rachète flèches ou carreaux s'il tire à l'arc ou à l'arbalète, et fait réparer son équipement porté usé
   chez un réparateur (forgeron, éleveur), et achète chez les marchands d'armes et d'armures les pièces qui valent
   mieux que celles qu'il porte (deux au plus par passage, la moitié de sa bourse au plus, un passage tous les quarts
-  d'heure) ; il n'achète pas de parchemins. La valeur d'une pièce (`archbot::gear`) vient de ses caractéristiques de
-  base (dégâts par seconde, défenses, PV, précision, esquive, blocage, caractéristiques en plus), avec des poids
-  choisis pour ArchBot ; les options tirées à la création de l'objet, les sockets et le renforcement ne comptent pas.
-  Les caractéristiques en plus sont pesées selon la classe par les dégâts qu'elles ajoutent dans la formule d'ArchCore
-  (force au corps à corps, dextérité puis force au tir, intelligence en magie) ; la constitution et la sagesse, qui
-  n'entrent dans aucune formule d'ArchCore, ne comptent pas. Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
+  d'heure) ; il n'achète pas de parchemins. La valeur d'une pièce (`archbot::gear`) vient de tout ce
+  que l'exemplaire apporte (modèle, renforcement, pierres et runes serties, options), avec des poids choisis pour
+  ArchBot. Ne comptent pas : les options à déclenchement autres que l'esquive (critique, étourdissement, blessure, vol
+  de PV, régénération), les compétences des runes, la vitesse de déplacement, l'incantation et la relance, la portée,
+  l'expérience, l'or et le butin en plus, la pénétration et les résistances aux éléments en pour cent. Les pour cent
+  (PV, PM, dégâts) sont calculés sur le personnage sans équipement : un peu moins que leur effet réel. Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
   pied, sans portail. Un compagnon n'y va que si la boutique est à 3000 unités de son maître (en ville) : il n'achète
   pas d'équipement et ne voyage jamais loin de lui ; un maître qui ne passe jamais près d'un marchand laisse son
   compagnon sans potions ni réparation. Un archer sans munitions va jusqu'au marchand qui en vend
@@ -86,7 +86,7 @@
 
 ## Fonctionnalités futures
 
-- Options tirées et sockets dans la valeur de l'équipement ; achat d'équipement pour les compagnons.
+- Achat d'équipement pour les compagnons ; options à déclenchement dans la valeur de l'équipement.
 - Recettes au-dessus du niveau 5 de compétence ; parchemins de destination fixe (« Tullan Passport »…), absents des
   boutiques et du butin.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.

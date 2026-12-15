@@ -4,35 +4,49 @@
 //! La valeur additionne, dans une même unité (points de dégâts ou de défense) :
 //! - l'attaque : dégâts moyens (physiques, élémentaires et héroïques) d'une arme, par seconde (la vitesse d'attaque
 //!   compte les coups par minute, comme le combat d'ArchCore) ; sans vitesse, les dégâts moyens tels quels ;
-//! - la défense physique et héroïque, la moitié des défenses élémentaires, l'esquive et le blocage ;
-//! - un cinquième des PV et de la précision en plus ;
-//! - les caractéristiques en plus (anneaux…), pesées selon la classe de celui qui porte la pièce : les dégâts moyens
-//!   qu'un point ajoute à chaque coup dans la formule d'ArchCore (`combat::Attacker::damage_range`). Corps à corps :
-//!   force 0,342 ; tir : dextérité 0,228 et force 0,114 ; magie : intelligence 0,41. La constitution et la sagesse
-//!   n'entrent dans aucune formule d'ArchCore : elles ne comptent pas. Ces dégâts par coup sont comptés comme par
-//!   seconde (un coup par seconde à peu près).
+//! - la défense physique et héroïque, la moitié des défenses élémentaires, l'esquive (des bottes et des options), le
+//!   blocage, la résistance physique, et la moitié du blocage des compétences ;
+//! - un dixième des PV en plus : la table d'options d'origine donne les mêmes paliers à 1 point de dégâts et à 10 PV
+//!   (1 à 24 et 10 à 240) ; un vingtième des PM (un dixième pour un lanceur de sorts) ; un cinquième de la précision ;
+//! - la vitesse d'attaque qu'une pièce autre que l'arme ajoute (`haste`) ;
+//! - les caractéristiques en plus, pesées selon la classe de celui qui porte la pièce (`stat_weights`).
 //!
-//! À valeur égale (deux pièces sans caractéristique de base, comme des bijoux dont tout vient des options), le niveau
-//! d'objet départage, comme avant. Les options tirées à la création de l'objet, les sockets et le renforcement ne
-//! sont pas comptés.
+//! L'hôte compte dans ces caractéristiques tout ce que l'exemplaire apporte : modèle, renforcement, pierres et runes
+//! serties, options. Il les calcule sur le personnage sans équipement : la valeur d'une pièce ne dépend pas de ce qui
+//! est porté, donc deux pièces ne peuvent pas s'échanger sans fin.
+//!
+//! À valeur égale, le niveau d'objet départage.
 
 use crate::world::ClassKind;
 
-/// Dégâts moyens par coup qu'ajoute un point de chaque caractéristique (constitution, force, intelligence,
-/// dextérité, sagesse), selon la classe (formule de dégâts d'ArchCore : voir le module).
+/// PV qui valent un point de dégâts ou de défense (paliers de la table d'options d'origine).
+const HP_PER_POINT: f64 = 10.0;
+
+/// Valeur d'un PM : un lanceur de sorts en dépend deux fois plus.
+fn mp_weight(class: ClassKind) -> f64 {
+    if class == ClassKind::Caster { 0.1 } else { 0.05 }
+}
+
+/// Valeur d'un point de chaque caractéristique (constitution, force, intelligence, dextérité, sagesse), selon la
+/// classe, d'après les formules d'ArchCore :
+/// - dégâts moyens ajoutés à chaque coup (`combat::Attacker::damage_range`, un coup par seconde à peu près) : force
+///   0,342 au corps à corps ; dextérité 0,228 et force 0,114 au tir ; intelligence 0,41 en magie ;
+/// - PV et PM (`character::derive_points`) : 8 PV par constitution, 5,38 PM par sagesse ;
+/// - précision et esquive (`character::ratings`) : 0,6 et 0,4 par dextérité.
 pub fn stat_weights(class: ClassKind) -> [f64; 5] {
     // Corps à corps : force / 3 à force × 0,35. Tir : x = dextérité × 2/9 + force / 9, de x à 1,05 x. Magie :
     // intelligence × 0,4 à × 0,42.
     const MELEE_STR: f64 = (1.0 / 3.0 + 0.35) / 2.0;
     const RANGED: f64 = 1.025;
-    match class {
-        ClassKind::Ranged => [0.0, RANGED / 9.0, 0.0, RANGED * 2.0 / 9.0, 0.0],
-        ClassKind::Caster => [0.0, 0.0, 0.41, 0.0, 0.0],
-        ClassKind::Melee | ClassKind::Unknown => [0.0, MELEE_STR, 0.0, 0.0, 0.0],
-    }
+    let (strength, intel, dex) = match class {
+        ClassKind::Ranged => (RANGED / 9.0, 0.0, RANGED * 2.0 / 9.0),
+        ClassKind::Caster => (0.0, 0.41, 0.0),
+        ClassKind::Melee | ClassKind::Unknown => (MELEE_STR, 0.0, 0.0),
+    };
+    [8.0 / HP_PER_POINT, strength, intel, dex + 0.6 / 5.0 + 0.4, 5.38 * mp_weight(class)]
 }
 
-/// Caractéristiques de base d'une pièce (les données du modèle d'objet), vues par un porteur d'une classe donnée.
+/// Ce qu'une pièce apporte à un porteur d'une classe donnée (voir le module).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ItemStats {
     /// Niveau d'objet (niveau requis).
@@ -49,11 +63,17 @@ pub struct ItemStats {
     pub elem_defense: i32,
     pub heroic_defense: i32,
     pub hp: i32,
+    pub mp: i32,
     /// Précision en plus.
     pub ar: i32,
     /// Esquive et chance de bloquer.
     pub pdr: i32,
     pub block: i32,
+    /// Résistance physique et blocage des compétences, en pour cent.
+    pub resist: i32,
+    pub skill_block: i32,
+    /// Dégâts par seconde qu'ajoute la vitesse d'attaque d'une pièce autre que l'arme.
+    pub haste: f64,
     /// Caractéristiques en plus : constitution, force, intelligence, dextérité, sagesse.
     pub stat_bonus: [i32; 5],
     /// Classe de celui qui porterait la pièce (poids des caractéristiques).
@@ -66,9 +86,12 @@ impl ItemStats {
         let avg = f64::from(self.damage.0 + self.damage.1 + self.extra_damage.0 + self.extra_damage.1.max(self.extra_damage.0)) / 2.0;
         let attack = if self.weapon && self.atk_speed > 0 { avg * f64::from(self.atk_speed) / 60.0 } else { avg };
         attack
-            + f64::from(self.defense + self.heroic_defense + self.pdr + self.block)
-            + f64::from(self.elem_defense) / 2.0
-            + f64::from(self.hp + self.ar) / 5.0
+            + self.haste
+            + f64::from(self.defense + self.heroic_defense + self.pdr + self.block + self.resist)
+            + f64::from(self.elem_defense + self.skill_block) / 2.0
+            + f64::from(self.hp) / HP_PER_POINT
+            + f64::from(self.mp) * mp_weight(self.wearer)
+            + f64::from(self.ar) / 5.0
             + self.stat_bonus.iter().zip(stat_weights(self.wearer)).map(|(n, w)| f64::from(*n) * w).sum::<f64>()
     }
 }
@@ -114,7 +137,7 @@ mod tests {
         // Dégâts moyens par seconde : (10 + 20) / 2 × 120 / 60.
         assert_eq!(weapon(1, 10, 20, 120).value(), 30.0);
         assert_eq!(weapon(1, 10, 20, 0).value(), 15.0, "sans vitesse : dégâts moyens");
-        assert_eq!(armor(1, 10, 50).value(), 20.0);
+        assert_eq!(armor(1, 10, 50).value(), 15.0);
         let elem = ItemStats { elem_defense: 8, extra_damage: (2, 4), ..Default::default() };
         assert_eq!(elem.value(), 4.0 + 3.0);
     }
@@ -127,13 +150,27 @@ mod tests {
         assert!(better(&ring(intel, ClassKind::Caster), &[ring(strength, ClassKind::Caster)]));
         assert!(!better(&ring(intel, ClassKind::Melee), &[ring(strength, ClassKind::Melee)]));
         assert!(better(&ring(dex, ClassKind::Ranged), &[ring(strength, ClassKind::Ranged)]));
-        // Valeurs : 5 × 0,41 pour le mage ; 5 × 0,342 pour le guerrier ; la constitution ne compte pas.
+        // Valeurs : 5 × 0,41 pour le mage ; 5 × 0,342 pour le guerrier.
         assert!((ring(intel, ClassKind::Caster).value() - 2.05).abs() < 1e-9);
         assert!((ring(strength, ClassKind::Melee).value() - 5.0 * (1.0 / 3.0 + 0.35) / 2.0).abs() < 1e-9);
-        assert_eq!(ring(con, ClassKind::Melee).value(), 0.0);
-        // L'archer compte aussi la force, à moitié de la dextérité.
-        let w = stat_weights(ClassKind::Ranged);
-        assert!((w[3] - 2.0 * w[1]).abs() < 1e-12);
+        // Constitution : 8 PV par point, comme 8 PV en plus ; sagesse : 5,38 PM, deux fois plus utiles à un mage.
+        let hp = ItemStats { hp: 40, ..Default::default() };
+        assert!((ring(con, ClassKind::Melee).value() - hp.value()).abs() < 1e-9);
+        let (mage, warrior) = (stat_weights(ClassKind::Caster), stat_weights(ClassKind::Melee));
+        assert!((mage[4] - 2.0 * warrior[4]).abs() < 1e-12 && warrior[4] > 0.0);
+        // Dextérité : précision et esquive pour tous, dégâts en plus pour l'archer.
+        assert!(warrior[3] > 0.0 && stat_weights(ClassKind::Ranged)[3] > warrior[3]);
+    }
+
+    #[test]
+    fn options_de_l_exemplaire() {
+        // Deux épées du même modèle : celle dont les options ajoutent des dégâts l'emporte, jamais l'inverse.
+        let (plain, sharp) = (weapon(10, 20, 30, 60), weapon(10, 26, 36, 60));
+        assert!(better(&sharp, &[plain]) && !better(&plain, &[sharp]));
+        // Gants : la vitesse d'attaque et la résistance physique comptent.
+        let gloves = armor(10, 5, 0);
+        assert!(better(&ItemStats { haste: 1.5, ..gloves }, &[gloves]));
+        assert!(better(&ItemStats { resist: 2, ..gloves }, &[gloves]));
     }
 
     #[test]

@@ -264,6 +264,13 @@ test privés de leurs potions de vie : le joueur passe en ville, Geidrond ouvre 
 course : le point est « NOT RUN ». La réparation d'un compagnon n'a pas été vue en jeu (couverte
 par le scénario du moteur).
 
+Options et sertissages (15 décembre 2026, 20 bots, 10 min) : 45 changements d'équipement, chacun un gain, 0 erreur ;
+deux changements sur une même partie pour Shithia seulement (torse et jambes), des gains successifs. Au niveau 6, Shithia,
+Cybrudrun et Kretyth portent les pièces de la récompense de palier (niveau d'objet 1, runes serties : +17 à +35 au
+torse, +18 au casque). Essai dirigé : Zeidrirn a cinq Mace du même modèle aux options différentes (Attack Rating +2
+portée, aucune, Attack Rating +5, Damage +10, Damage +8 avec All Elemental Attacks +4) et porte la dernière (+27.6),
+la plus forte. `sim bots` 18/18 ; 422 tests ArchCore, 104 tests ArchBot.
+
 Caractéristiques selon la classe (15 décembre 2026, 20 bots, 10 min) : 38 changements d'équipement, chacun un gain
 (par exemple « Huzym s'équipe (partie 10, …, valeur +4.8) », puis +2.1 et +0.9 sur la même partie), aucune pièce
 remise après avoir été ôtée ; 5 achats d'équipement (Mace chez Shorty, Light Crossbow chez Shakil, Ascetic's

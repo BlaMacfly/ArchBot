@@ -154,7 +154,7 @@ pub async fn equip_upgrades(world: &World, st: &mut WorldState, sid: u32) -> any
         let at = equipment::target_part(&p.inventory, e);
         // Comparé à tout ce qu'il ôterait : l'occupant de la partie, et l'autre main pour une arme à deux mains (sans
         // quoi un arc et une arbalète du même niveau se remplacent sans fin, chacun laissant l'autre main vide).
-        let (new, old) = (super::gear::stats(e, super::gear::wearer(p)), super::gear::replaced(ctx, p, e));
+        let (new, old) = (super::gear::item_stats(ctx, p, it, e), super::gear::replaced(ctx, p, e));
         if archbot::gear::better(&new, &old) {
             candidates.push((it.iid, at, archbot::gear::gain(&new, &old), e.level));
         }
