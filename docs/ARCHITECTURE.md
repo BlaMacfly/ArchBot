@@ -67,10 +67,10 @@ Priorités d'un tour, de la plus haute à la plus basse :
 
 | Priorité | Décision |
 |---|---|
-| mort | `Dead` → après `ResurrectDelaySeconds`, `Resurrecting` → `Action::Resurrect` (relancée toutes les 5 s) |
-| fuite | attaqué sans munition (archer : ses attaques ne partent pas), vers le marchand qui en vend s'il est connu ; ou PV < `FleeHpPercent`, attaqué, et sans potion / en surnombre / face à plus fort : `Fleeing` vers le refuge (ancrage à moins de 8000) ou à l'opposé des menaces par bonds de 3500 ; 3 s sans agresseur → `Recovering` |
+| mort | `Dead` → après `ResurrectDelaySeconds`, `Resurrecting` → `Action::Resurrect` (relancée toutes les 5 s) ; la mort est retenue (voir « Prudence » plus bas) |
+| fuite | attaqué sans munition (archer : ses attaques ne partent pas), vers le marchand qui en vend s'il est connu ; ou PV < `FleeHpPercent` (ou combat en train de se perdre, sous 60 % de PV), attaqué, et sans potion / en surnombre / face à plus fort : `Fleeing` vers le refuge (ancrage à moins de 8000) ou à l'opposé des menaces par bonds de 3500 ; 3 s sans agresseur → `Recovering` ; remonté à `RestUntilPercent` par ses potions, il fait face |
 | potions | en combat (ou mana) sous les seuils, 2,5 s entre deux |
-| combat | riposte à qui frappe (le plus proche, puis le plus faible) ; sinon selon le mode : autonome → cible éligible (fenêtre de niveau, pas déjà engagée par un autre joueur hors groupe, la plus proche avec un coût par écart de niveau) ; compagnon → défensif (qui attaque le maître, puis sa cible), offensif (+ monstres à 1500 du maître), passif (rien, sauf ordre `attack`). En combat : soin (soi ou un allié à portée, le plus blessé d'abord), sinon compétence offensive réelle (prête, payable, à portée), sinon renforcement s'il reste la moitié des PM ; placement au bout de la portée pour les classes à distance, `Attack` |
+| combat | riposte à qui frappe (le plus proche, puis le plus faible) ; sinon selon le mode : autonome → cible éligible (fenêtre de niveau, pas déjà engagée par un autre joueur hors groupe, la plus proche avec un coût par écart de niveau et par monstre de plus à affronter, `MaxPack` au plus à la fois) ; compagnon → défensif (qui attaque le maître, puis sa cible), offensif (+ monstres à 1500 du maître), passif (rien, sauf ordre `attack`). En combat : soin (soi ou un allié à portée, le plus blessé d'abord), sinon compétence offensive réelle (prête, payable, à portée), sinon renforcement s'il reste la moitié des PM ; placement au bout de la portée pour les classes à distance, `Attack` |
 | cible morte | victoire comptée, terrain de chasse recentré ici |
 | butin | avant d'engager un nouveau monstre : objets dont le bot a le droit (propriété 30 s), à `PickupRadius`, sinon marche jusqu'à eux ; 15 s au plus, puis pause de 20 s |
 | progression | hors combat : `EquipUpgrades` toutes les 30 s (un objet n'est pris que s'il dépasse tout ce qu'il ôterait, l'autre main comprise pour une arme à deux mains), `LearnSkills` toutes les 60 s s'il a des points |
@@ -88,6 +88,36 @@ Priorités d'un tour, de la plus haute à la plus basse :
 
 Une cible dont les PV ne baissent pas en 25 s est écartée 90 s (cible inaccessible).
 
+### Bot enfermé (`pathfinding::way_out`)
+
+Le serveur fait marcher un personnage en ligne droite, obstacles compris : une poursuite, une fuite ou une téléportation
+peut laisser un bot debout sur du sol bloqué ou dans une poche fermée (moins de 2000 cases accessibles), d'où aucun
+chemin ne part. Quand un chemin manque, ou si le sol sous ses pieds est bloqué, le bot cherche (toutes les 10 s au plus)
+la case la plus proche d'une région ouverte, à 60 cases au plus, la rejoint en ligne droite et oublie son terrain de
+chasse ; le journal dit « … était enfermé en … : il rejoint le sol libre en … ». Une fuite choisit d'abord un trajet
+dégagé de bout en bout. Avec `ArchBot.Debug`, le journal donne chaque minute l'état de chaque bot (but, terrain, voyage,
+cases accessibles, terrains proposés).
+
+### Prudence (`archbot::combat::caution`)
+
+Avec `ArchBot.LearnFromDeaths`, un bot autonome tire une leçon de chaque mort (la sienne, ou celle d'un membre du groupe
+de bots qu'il mène) :
+
+- **Lieu évité** : 4000 unités autour de la mort, 15 minutes, puis le double à chaque mort au même endroit (2 heures au
+  plus, 16 lieux). Aucun terrain de chasse, aucun trajet en portail ni aucun coin de quête n'y est choisi. Le terrain
+  en cours est oublié s'il est là, le voyage en cours est écarté dix minutes, et un autre terrain est cherché dès la
+  résurrection.
+- **Cran de prudence** (4 au plus) : la fenêtre de niveau des proies descend d'un niveau et le bot accepte deux monstres
+  de moins à la fois (au moins un). 40 victoires de suite ou un niveau gagné enlèvent un cran.
+- **Meute** (`MonsterView::pack`, réglée par `ArchBot.MaxPack`, même sans mort) : la cible et les monstres qui
+  attaqueraient d'eux-mêmes (`PreemptiveRange` de leur IA, 200 unités de marge) un bot venu se placer à portée d'arme.
+- **Combat perdu** (`Pulse`) : sur les 8 dernières secondes, PV nets perdus par le bot (potions comprises) et PV perdus
+  par ses agresseurs ; s'il doit tomber avant eux, il fuit sans attendre `FleeHpPercent`. Beaucoup de monstres courent
+  plus vite qu'un personnage (580 à 620 unités par seconde contre 500) : fuir à 20 % de PV arrive trop tard.
+
+Un bot loin des vrais joueurs ne pense qu'un tour sur `FarTickDivisor` ; blessé en combat (sous 80 % de PV), il pense à
+chaque tour, sans quoi ses potions et sa fuite attendaient jusqu'à 2 s.
+
 ## Navigation (`archbot::movement`)
 
 ArchCore n'a pas de NavMesh et fait marcher les personnages en ligne droite ; le client contourne lui-même
@@ -102,7 +132,7 @@ ce qu'un monstre soit tué : le lieu devient le **terrain de chasse**, centre de
 **Terrains de son niveau** (`ArchBot.HuntingGrounds`). L'adaptateur range une fois, au premier tour, les points
 d'apparition des monstres ordinaires qu'on peut attaquer en cases de 3000 unités ; chaque case compte les niveaux
 des monstres de son bloc de 3 × 3 cases (`archcore/grounds.rs`). Pour chaque bot autonome, à chaque niveau gagné et
-chaque minute, il propose au moteur (`Perception::hunting_grounds`) les trois terrains les plus proches, à
+chaque minute, il propose au moteur (`Perception::hunting_grounds`) les douze terrains les plus proches, à
 `MaxTravelUnits` au plus, qui comptent au moins six monstres de la fenêtre de niveau du bot et pas plus de monstres
 plus forts que de proies ; le point proposé est un point d'apparition sur sol praticable, hors région sûre. Après
 trois explorations de suite sans proie de sa fenêtre (village sûr, bot qui a monté de niveau), le cerveau part vers

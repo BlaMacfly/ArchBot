@@ -82,7 +82,7 @@ tests/          engine scenarios in a simulated world (movement, obstacles, comb
 | Bot accounts and characters created like the creation screen (class, starting gear, level range) | ✅ verified on a live ArchCore test server |
 | Bots enter the world as real characters, visible to a client (AGPMCHARACTER op 0) | ✅ verified with `archcore sim bots` (real protocol) |
 | Exploration with obstacle avoidance (A* on `map_segment`), stuck detection, hunting-ground drift | ✅ engine tests + live server |
-| Target selection, melee/ranged positioning, real skills, potions, rest, flee, death, resurrection | ✅ engine tests + live server (kills, level-ups, loot observed) |
+| Target selection, melee/ranged positioning, real skills, potions, rest, flee, death, resurrection; bots remember where they died, avoid packs and flee losing fights | ✅ engine tests + live server (kills, level-ups, loot observed) |
 | Loot pickup, equipment upgrades chosen by item stats, skill learning with real skill points and mastery trees | ✅ live server |
 | Companion: hire, party invitation, follow in formation, stay/come, defensive/aggressive, chat orders | ✅ verified with `archcore sim bots` |
 | Persistence (characters kept and resumed at next start), rotation, day/night population schedule, GM commands, metrics | ✅ live server |
@@ -239,7 +239,7 @@ tests/          scénarios du moteur dans un monde simulé (déplacement, obstac
 | Comptes et personnages de bots créés comme à l'écran de création (classe, équipement de départ, niveau) | ✅ vérifié sur un serveur ArchCore de test |
 | Entrée dans le monde comme vrais personnages, visibles d'un client (AGPMCHARACTER op 0) | ✅ vérifié par `archcore sim bots` (vrai protocole) |
 | Exploration avec contournement des obstacles (A* sur `map_segment`), détection de blocage, terrain de chasse | ✅ tests du moteur + serveur |
-| Choix de cible, placement au contact ou à distance, compétences réelles, potions, repos, fuite, mort, résurrection | ✅ tests du moteur + serveur (victoires, montées de niveau, butin observés) |
+| Choix de cible, placement au contact ou à distance, compétences réelles, potions, repos, fuite, mort, résurrection ; un bot retient où il est mort, évite les meutes et fuit un combat qu'il perd | ✅ tests du moteur + serveur (victoires, montées de niveau, butin observés) |
 | Ramassage du butin, équipement des meilleurs objets (selon leurs caractéristiques, options et sertissages), apprentissage des compétences (points et arbres réels) | ✅ serveur |
 | Compagnon : embauche, invitation de groupe, suivi en formation, stay/come, défensif/offensif, ordres | ✅ vérifié par `archcore sim bots` |
 | Persistance (personnages gardés et repris), rotation, population selon l'heure, commandes MJ, métriques | ✅ serveur |

@@ -85,6 +85,13 @@
   l'inventaire) et peut se tromper sur le jeu. Essayé contre une fausse API locale seulement (aucune clé sur le
   poste de test) : jamais contre l'API réelle.
 
+- **Fuites répétées** : seules les morts sont retenues. Un bot qui fuit toujours le même terrain trop dur sans y mourir
+  y retourne (Vucurnox, niveau 21, seul face à des Lizardman Soldier : 2 victoires en 30 min).
+- **Poches fermées** : un bot qui suit un allié ou un monstre dans une poche y entre de nouveau, puis en ressort.
+- **Prudence** (`LearnFromDeaths`) : les lieux évités et les crans ne sont pas enregistrés en base ; ils repartent de zéro
+  à la déconnexion du bot ou au redémarrage du serveur. Un bot évite un terrain, pas une route : il peut traverser un
+  lieu où il est mort pour aller plus loin. Le trajet en portail ne propose qu'un terrain par arrivée ; s'il est évité,
+  l'itinéraire est écarté.
 - **Remise à zéro** (`ResetLevel`, `/bot reset`) : le bot est remplacé par un autre personnage (nom, classe et race
   changent), pas ramené au niveau 1. Les personnages supprimés restent en base, marqués supprimés, avec leurs objets et
   leur compte, comme après une suppression par un joueur ; rien ne les purge.

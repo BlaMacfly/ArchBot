@@ -250,6 +250,10 @@ pub struct MonsterView {
     pub hit_range: f64,
     /// Monstre à tuer pour une quête en cours du bot (ou qui laisse un objet qu'elle demande).
     pub quest: bool,
+    /// Distance à laquelle il attaque de lui-même un personnage du niveau du bot (0 : seulement s'il est frappé).
+    pub aggressive: f64,
+    /// Monstres à affronter à la fois si le bot l'attaque, lui compris (`targeting::set_packs`).
+    pub pack: u32,
 }
 
 impl Default for MonsterView {
@@ -268,6 +272,8 @@ impl Default for MonsterView {
             aggro_others: false,
             hit_range: 100.0,
             quest: false,
+            aggressive: 0.0,
+            pack: 1,
         }
     }
 }

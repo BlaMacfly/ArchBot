@@ -6,11 +6,12 @@
 //! Chaque décision ne s'appuie que sur la [`Perception`] : aucune donnée du serveur n'est devinée.
 
 use crate::ai::state::BotState;
+use crate::combat::caution::{Caution, Pulse};
 use crate::combat::support::{self, Ally};
 use crate::combat::{classes, survival, targeting};
 use crate::commands::{Command, HELP};
 use crate::config::BotConfig;
-use crate::movement::{NavStep, Navigator, ARRIVAL_TOLERANCE};
+use crate::movement::{pathfinding, NavStep, Navigator, ARRIVAL_TOLERANCE};
 use crate::party;
 use crate::world::{Action, ClassKind, EntityId, MonsterView, Perception, PortalRoute, Pos, PotionKind, SelfView};
 use rand::rngs::StdRng;
@@ -73,6 +74,8 @@ pub struct BrainStats {
     pub loots: u32,
     pub explorations: u32,
     pub stuck: u32,
+    /// Sorties d'un sol bloqué ou d'une poche fermée.
+    pub ways_out: u32,
     /// Départs vers un terrain de chasse de son niveau (voir `ArchBot.HuntingGrounds`).
     pub relocations: u32,
     /// Trajets en portail réussis.
@@ -126,6 +129,8 @@ const FLEE_CLEAR_AFTER: Duration = Duration::from_secs(3);
 const RELOCATE_AFTER: u32 = 3;
 /// Longueur d'une étape du voyage vers un terrain de chasse (le chemin de chaque étape est planifié à part).
 const TRAVEL_LEG: f64 = 8000.0;
+/// Délai entre deux recherches d'une sortie (sol bloqué, poche fermée).
+const WAY_OUT_EVERY: Duration = Duration::from_secs(10);
 /// Étapes sans chemin ou bloquées avant d'abandonner un terrain de chasse, et durée de son écart.
 const TRAVEL_FAILS: u32 = 3;
 const REFUSE_GROUND_FOR: Duration = Duration::from_secs(600);
@@ -250,6 +255,14 @@ pub struct Brain {
     next_craft: Option<Instant>,
     /// Soins et renforcements récents (compétence, cible, jusqu'à quand ne pas les relancer).
     support_tries: Vec<(u32, EntityId, Instant)>,
+    /// Morts retenues (lieux évités, crans de prudence), combat mesuré, et membres du groupe vus morts (une mort ne compte
+    /// qu'une fois).
+    caution: Caution,
+    pulse: Pulse,
+    mourned: Vec<EntityId>,
+    /// Un chemin a manqué depuis le dernier contrôle d'enfermement, et l'heure de ce contrôle.
+    no_route: bool,
+    way_out_at: Option<Instant>,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
     progress: Option<(i32, u64)>,
     rng: StdRng,
@@ -348,9 +361,24 @@ impl Brain {
             prep_tried: Vec::new(),
             next_craft: None,
             support_tries: Vec::new(),
+            caution: Caution::default(),
+            pulse: Pulse::default(),
+            mourned: Vec::new(),
+            no_route: false,
+            way_out_at: None,
             progress: None,
             rng: StdRng::seed_from_u64(seed),
         }
+    }
+
+    /// But de la marche en cours.
+    pub fn goal(&self) -> Option<Pos> {
+        self.nav.goal()
+    }
+
+    /// Ce que le bot retient de ses morts.
+    pub fn caution(&self) -> &Caution {
+        &self.caution
     }
 
     /// Terrain de chasse courant (dernier monstre tué), s'il y en a un.
@@ -490,6 +518,27 @@ impl Brain {
         }
     }
 
+    /// Ce que le bot fait et vers où, pour le journal de mise au point (`ArchBot.Debug`) : il explique un bot qui n'avance
+    /// plus.
+    pub fn trace_line(&self, p: Pos, now: Instant) -> String {
+        let at = |t: Option<Pos>| t.map(|t| format!("{:.0}, {:.0} (à {:.0})", t.x, t.z, t.dist2d(p))).unwrap_or_else(|| "aucun".into());
+        let since = self.entered_at.map(|t| now.saturating_duration_since(t).as_secs()).unwrap_or(0);
+        format!(
+            "{} ({}) depuis {since} s, en {:.0}, {:.0} ; but {}, camp {}, voyage {}, portail {}, course {}, explorations sans proie {}, prudence {}",
+            self.state,
+            self.reason,
+            p.x,
+            p.z,
+            at(self.nav.goal()),
+            at(self.camp),
+            at(self.travel),
+            at(self.portal.map(|r| r.depart)),
+            self.errand.map(|e| format!("{} {}", self.errand_kind.reason(), at(Some(e)))).unwrap_or_else(|| "aucune".into()),
+            self.dry,
+            self.caution.notch()
+        )
+    }
+
     /// Une ligne d'état lisible.
     pub fn status_line(&self) -> String {
         let mode = match &self.mode {
@@ -538,6 +587,7 @@ impl Brain {
         if let Some((level, total)) = self.progress {
             if me.level > level {
                 self.stats.level_ups += (me.level - level) as u32;
+                self.caution.levelled_up();
             }
             if me.exp_total > total {
                 self.stats.exp_gained = self.stats.exp_gained.saturating_add(me.exp_total - total);
@@ -578,7 +628,7 @@ impl Brain {
         self.track_progress(&p.me);
 
         if p.me.dead {
-            return self.think_dead(cfg, now);
+            return self.think_dead(p.me.pos, cfg, now);
         }
         if self.state.is_dead() {
             // Ressuscité : tout repart de zéro.
@@ -587,6 +637,25 @@ impl Brain {
             self.target = None;
             self.flee_point = None;
             self.resurrect_asked = None;
+        }
+
+        // Réglages de ce tour, selon la prudence du bot (un compagnon suit les choix de son maître).
+        let caution = self.caution.clone();
+        let tuned = if matches!(self.mode, Mode::Autonomous) { caution.tune(cfg) } else { std::borrow::Cow::Borrowed(cfg) };
+        let cfg: &BotConfig = &tuned;
+
+        // Chef d'un groupe de bots : la mort d'un membre lui apprend la même chose que la sienne.
+        if cfg.learn_from_deaths && matches!(self.mode, Mode::Autonomous) {
+            let members = p.me.party.as_ref().map(|pt| pt.members.clone()).unwrap_or_default();
+            for o in p.players.iter().filter(|o| members.contains(&o.id) && o.id != p.me.id) {
+                let seen = self.mourned.contains(&o.id);
+                if o.dead && !seen {
+                    self.mourned.push(o.id);
+                    self.learn_death(o.pos, now);
+                } else if !o.dead && seen {
+                    self.mourned.retain(|id| *id != o.id);
+                }
+            }
         }
 
         // Trajet en portail demandé : arrivé (le voyage continue vers le portail suivant de l'itinéraire, ou à pied
@@ -624,6 +693,7 @@ impl Brain {
         let abandon = self.track_quests(p, cfg);
 
         let threat = targeting::assess(&p.me, &p.monsters);
+        self.pulse.observe(&p.me, &p.monsters, now);
 
         // Quête qui n'avance pas : abandonnée, au calme.
         if let (Some(id), 0) = (abandon, threat.count) {
@@ -638,8 +708,10 @@ impl Brain {
             self.think_flee(p, cfg, &threat, &mut out);
             return out;
         }
-        if survival::should_flee(&p.me, &threat, cfg) {
-            self.enter(BotState::Fleeing, now, if p.me.ammo == Some(0) { "no ammo" } else { "low hp" });
+        // Combat qui se perd au rythme mesuré : la fuite part tout de suite (seuil de fuite à 0 : jamais).
+        let losing = cfg.learn_from_deaths && cfg.flee_hp_pct > 0.0 && !p.me.invincible && threat.count > 0 && survival::outmatched(&p.me, &threat) && self.pulse.losing(&p.me, now);
+        if losing || survival::should_flee(&p.me, &threat, cfg) {
+            self.enter(BotState::Fleeing, now, if p.me.ammo == Some(0) { "no ammo" } else if losing { "losing" } else { "low hp" });
             self.stats.flees += 1;
             self.target = None;
             self.nav.clear();
@@ -662,6 +734,7 @@ impl Brain {
         let killed = self.target.and_then(|t| p.monster(t)).is_some_and(|m| !m.alive);
         if killed {
             self.stats.kills += 1;
+            self.caution.killed();
             // Un terrain de chasse : l'exploration se recentre ici.
             self.camp = Some(p.me.pos);
             self.explore_scale = 1.0;
@@ -816,11 +889,33 @@ impl Brain {
         out
     }
 
-    fn think_dead(&mut self, cfg: &BotConfig, now: Instant) -> Vec<Action> {
+    /// Ce qu'une mort en `pos` (la sienne, ou celle d'un membre du groupe qu'il mène) change à ses projets : le terrain et
+    /// le voyage en cours sont oubliés s'ils mènent là, et un autre terrain est cherché tout de suite.
+    fn learn_death(&mut self, pos: Pos, now: Instant) {
+        self.caution.died(pos, now);
+        if !matches!(self.mode, Mode::Autonomous) {
+            return;
+        }
+        if self.camp.is_some_and(|c| self.caution.avoids(c, now)) {
+            self.camp = None;
+            self.dry = RELOCATE_AFTER;
+        }
+        // Mort en route : cette destination est écartée aussi.
+        if let Some(t) = self.travel.take().or(self.portal.take().map(|r| r.ground)) {
+            self.refused.push((t, now + REFUSE_GROUND_FOR));
+            self.dry = RELOCATE_AFTER;
+        }
+    }
+
+    fn think_dead(&mut self, pos: Pos, cfg: &BotConfig, now: Instant) -> Vec<Action> {
         if !self.state.is_dead() {
             self.enter(BotState::Dead, now, "died");
             self.died_at = Some(now);
             self.stats.deaths += 1;
+            self.pulse.clear();
+            if cfg.learn_from_deaths {
+                self.learn_death(pos, now);
+            }
             self.target = None;
             self.attack_order = false;
             self.nav.clear();
@@ -857,6 +952,13 @@ impl Brain {
             }
         } else {
             self.flee_clear_since = None;
+            // Remis d'aplomb par ses potions : il fait face aux poursuivants (un archer sans munition continue de fuir).
+            if cfg.learn_from_deaths && p.me.ammo != Some(0) && p.me.hp_ratio() * 100.0 >= cfg.rest_until_pct {
+                self.flee_point = None;
+                self.nav.clear();
+                self.enter(BotState::Idle, now, "turned back");
+                return;
+            }
         }
         let threats: Vec<&MonsterView> = p.monsters.iter().filter(|m| m.alive && m.aggro_me).collect();
         // Archer sans munition : il fuit vers le marchand qui en vend (s'il est connu), où il ira de toute façon.
@@ -1238,6 +1340,20 @@ impl Brain {
             }
             return;
         }
+        // Debout sur du sol bloqué, ou sans chemin depuis une poche fermée : la sortie la plus proche, en ligne droite.
+        if (self.no_route || p.terrain.is_blocked(p.me.pos.x as f64, p.me.pos.z as f64)) && self.way_out_at.is_none_or(|t| now.saturating_duration_since(t) >= WAY_OUT_EVERY) {
+            self.way_out_at = Some(now);
+            self.no_route = false;
+            if let Some(out_at) = pathfinding::way_out(p.terrain, p.me.pos) {
+                self.stats.ways_out += 1;
+                // Un terrain de chasse enfermé ne vaut rien.
+                self.camp = None;
+                self.nav.set_straight(p.me.pos, out_at, now);
+                self.enter(BotState::Exploring, now, "way out");
+                out.push(Action::MoveTo(out_at));
+                return;
+            }
+        }
         if let Some(goal) = self.pick_explore_goal(p, cfg) {
             if self.nav.set_goal(p.terrain, p.me.pos, goal, now) {
                 self.enter(BotState::Exploring, now, if self.errand.is_some() { self.errand_kind.reason() } else if self.travel.is_some() { "travel" } else { "explore" });
@@ -1347,7 +1463,7 @@ impl Brain {
         let now = p.now;
         self.refused.retain(|(_, until)| now < *until);
         let here = cfg.explore_radius.max(1500.0);
-        let refused = |g: Pos| self.refused.iter().any(|(r, _)| r.dist2d(g) < here);
+        let refused = |g: Pos| self.refused.iter().any(|(r, _)| r.dist2d(g) < here) || cfg.learn_from_deaths && self.caution.avoids(g, now);
         let walk = p.hunting_grounds
             .iter()
             .copied()
@@ -1628,6 +1744,7 @@ impl Brain {
             .iter()
             .filter(|q| !q.done)
             .filter_map(|q| q.area)
+            .filter(|a| !(cfg.learn_from_deaths && self.caution.avoids(*a, p.now)))
             .filter(|a| a.dist2d(center) > here * 2.0 && a.dist2d(p.me.pos) <= cfg.max_travel_units && !self.refused.iter().any(|(r, _)| r.dist2d(*a) < here))
             .min_by(|a, b| a.dist2d(p.me.pos).total_cmp(&b.dist2d(p.me.pos)))
     }
@@ -1751,6 +1868,7 @@ impl Brain {
     /// Une étape sans chemin ou bloquée : comptée pour la course chez le marchand si elle est en cours (abandonnée au
     /// troisième échec), sinon pour le voyage vers un terrain de chasse.
     fn route_failed(&mut self, now: Instant) {
+        self.no_route = true;
         if let (None, Some(r)) = (self.errand, self.portal) {
             // Portail de départ injoignable : le terrain visé est écarté.
             self.travel_fails += 1;

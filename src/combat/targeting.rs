@@ -5,6 +5,7 @@
 //! appartient 30 s au tueur. Un bot n'attaque donc pas un monstre déjà engagé par un autre joueur (hors
 //! groupe), choisit des monstres de niveau proche du sien, et riposte toujours à qui le frappe.
 
+use super::classes;
 use crate::config::BotConfig;
 use crate::world::{EntityId, MonsterView, PlayerView, SelfView};
 
@@ -27,6 +28,36 @@ pub fn assess(me: &SelfView, monsters: &[MonsterView]) -> Threat {
     t
 }
 
+/// Marge ajoutée à la vue d'un monstre qui attaque de lui-même : il se promène et le bot bouge pendant le combat.
+const PACK_MARGIN: f64 = 200.0;
+/// Monstres de plus qu'un groupe affronte par membre en plus.
+const PACK_PER_ALLY: u32 = 2;
+/// Coût, en unités de distance, de chaque monstre de plus à affronter avec une cible.
+const PACK_COST: f64 = 700.0;
+
+/// Remplit `MonsterView::pack` : le monstre visé, et ceux qui attaqueraient d'eux-mêmes un bot venu le combattre, depuis
+/// l'endroit où il se tiendrait (à portée d'arme, du côté d'où il arrive).
+pub fn set_packs(me: &SelfView, monsters: &mut [MonsterView]) {
+    let reach = classes::engagement_distance(me.class, me.attack_range);
+    let packs: Vec<u32> = monsters
+        .iter()
+        .map(|m| {
+            let stand = reach + m.hit_range;
+            let spot = if me.pos.dist2d(m.pos) > stand { me.pos.at_distance_from(m.pos, stand) } else { me.pos };
+            1 + monsters.iter().filter(|o| o.id != m.id && o.alive && o.aggressive > 0.0 && spot.dist2d(o.pos) <= o.aggressive + PACK_MARGIN).count() as u32
+        })
+        .collect();
+    for (m, n) in monsters.iter_mut().zip(packs) {
+        m.pack = n;
+    }
+}
+
+/// Pas plus de monstres à la fois que le bot n'en accepte (`max_pack`, 0 : sans limite), son groupe compris.
+fn pack_ok(me: &SelfView, m: &MonsterView, cfg: &BotConfig) -> bool {
+    let allies = me.party.as_ref().map(|p| p.members.len().saturating_sub(1) as u32).unwrap_or(0);
+    cfg.max_pack == 0 || m.aggro_me || m.aggro_party || m.pack <= cfg.max_pack + PACK_PER_ALLY * allies
+}
+
 /// Le monstre peut être pris pour cible par un bot autonome : vivant, attaquable, dans la fenêtre de niveau,
 /// pas déjà engagé par quelqu'un d'autre (sauf le groupe), à portée de perception, non écarté.
 pub fn eligible(me: &SelfView, m: &MonsterView, cfg: &BotConfig, blacklist: &[EntityId]) -> bool {
@@ -35,7 +66,8 @@ pub fn eligible(me: &SelfView, m: &MonsterView, cfg: &BotConfig, blacklist: &[En
         && !blacklist.contains(&m.id)
         // Un monstre qu'une quête demande compte même trop faible (début d'une suite de quêtes).
         && (m.level >= me.level - cfg.target_level_below || m.quest)
-        && m.level <= me.level + cfg.target_level_above
+        && m.level <= (me.level + cfg.target_level_above).max(1)
+        && pack_ok(me, m, cfg)
         && (!m.aggro_others || m.aggro_party || m.aggro_me)
         && me.pos.dist2d(m.pos) <= cfg.scan_radius
 }
@@ -53,9 +85,9 @@ pub fn most_threatening(me: &SelfView, monsters: &[MonsterView], blacklist: &[En
 }
 
 /// Cible d'un bot autonome : d'abord les monstres qui attaquent le groupe, sinon le plus proche des
-/// éligibles, un écart de niveau coûtant 400 unités par niveau.
+/// éligibles, un écart de niveau coûtant 400 unités par niveau et un monstre de plus à affronter 700.
 pub fn pick_autonomous(me: &SelfView, monsters: &[MonsterView], cfg: &BotConfig, blacklist: &[EntityId]) -> Option<EntityId> {
-    let score = |m: &MonsterView| me.pos.dist2d(m.pos) + 400.0 * (m.level - me.level).unsigned_abs() as f64 - if m.aggro_party { 5000.0 } else { 0.0 } - if m.quest { 3000.0 } else { 0.0 };
+    let score = |m: &MonsterView| me.pos.dist2d(m.pos) + 400.0 * (m.level - me.level).unsigned_abs() as f64 + PACK_COST * m.pack.saturating_sub(1) as f64 - if m.aggro_party { 5000.0 } else { 0.0 } - if m.quest { 3000.0 } else { 0.0 };
     monsters.iter().filter(|m| eligible(me, m, cfg, blacklist)).min_by(|a, b| score(a).total_cmp(&score(b))).map(|m| m.id)
 }
 
@@ -153,6 +185,30 @@ mod tests {
         mobs2[0].aggro_party = true;
         mobs2[0].aggro_others = true;
         assert_eq!(pick_autonomous(&me, &mobs2, &cfg, &[]), Some(1));
+    }
+
+    #[test]
+    fn meutes_evitees() {
+        let cfg = BotConfig { max_pack: 3, ..Default::default() };
+        let me = SelfView { level: 10, attack_range: 100.0, ..Default::default() };
+        let wild = |id: u32, x: f32| MonsterView { aggressive: 800.0, ..mob(id, x, 10) };
+        // Quatre monstres agressifs serrés à 1500, un paisible seul à 3500.
+        let mut mobs = vec![wild(1, 1500.0), wild(2, 1600.0), wild(3, 1700.0), wild(4, 1800.0), mob(5, 3500.0, 10)];
+        set_packs(&me, &mut mobs);
+        assert_eq!(mobs.iter().map(|m| m.pack).collect::<Vec<_>>(), vec![4, 4, 4, 4, 1]);
+        assert_eq!(pick_autonomous(&me, &mobs, &cfg, &[]), Some(5), "la meute est trop nombreuse");
+        // En groupe de deux, la meute est acceptée, mais le monstre seul reste moins coûteux (1500 + 2100 > 3500).
+        let duo = SelfView { party: Some(crate::world::PartyView { leader: 0, members: vec![0, 9] }), ..me.clone() };
+        assert!(eligible(&duo, &mobs[0], &cfg, &[]));
+        assert_eq!(pick_autonomous(&duo, &mobs, &cfg, &[]), Some(5));
+        // Sans limite : le coût suffit à préférer le monstre seul ; déjà engagé, un monstre reste une cible.
+        assert!(eligible(&me, &mobs[0], &BotConfig { max_pack: 0, ..cfg.clone() }, &[]));
+        mobs[0].aggro_me = true;
+        assert!(eligible(&me, &mobs[0], &cfg, &[]));
+        // Monstres qui n'attaquent pas d'eux-mêmes : pas de meute.
+        let mut calm = vec![mob(1, 1500.0, 10), mob(2, 1500.0, 10)];
+        set_packs(&me, &mut calm);
+        assert_eq!(calm[0].pack, 1);
     }
 
     #[test]

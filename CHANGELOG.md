@@ -1,5 +1,25 @@
 # Journal des versions
 
+## Non publié — 2026-12-16 (prudence et bots enfermés)
+
+- **Un bot retient ses morts** (`ArchBot.LearnFromDeaths`, 1 par défaut) : il évite l'endroit (15 minutes, puis le
+  double à chaque mort au même endroit, 2 heures au plus), oublie un terrain de chasse ou un voyage qui y mène, et
+  chasse des monstres plus faibles et moins nombreux, un cran par mort (4 au plus) ; 40 victoires de suite ou un niveau
+  enlèvent un cran. Un chef de groupe de bots apprend aussi des morts de ses membres. Avant, un bot ressuscité
+  repartait droit vers l'endroit de sa mort.
+- **`ArchBot.MaxPack`** (5 par défaut, 0 : sans limite) : un bot autonome laisse un monstre entouré de trop de monstres
+  qui attaquent d'eux-mêmes, et préfère les proies isolées ; deux de plus par membre du groupe.
+- **Fuite plus tôt** : un bot qui perd son combat au rythme mesuré fuit sans attendre `FleeHpPercent` ; remis d'aplomb
+  par ses potions, il refait face. Blessé en combat, il pense à chaque tour même loin des vrais joueurs (il pouvait
+  attendre 2 s avant de boire ou de fuir).
+- **Correctif, bots enfermés** : un bot arrêté sur du sol bloqué ou dans une poche fermée y restait immobile pour
+  toujours. Il rejoint maintenant le sol libre le plus proche et repart. Une fuite ne traverse plus un obstacle s'il
+  existe un autre trajet.
+- Douze terrains de chasse proposés à un bot au lieu de trois, pour qu'il en reste hors des endroits évités.
+- `ArchBot.Debug` : état détaillé de chaque bot dans le journal, chaque minute.
+- Tests : 115 tests ArchBot (`mort_retenue_terrain_evite`, `meute_trop_nombreuse_laissee`, `bot_enferme_sort_et_repart`,
+  `fuite_sans_traverser_un_obstacle`…).
+
 ## Non publié — 2026-12-16 (remise à zéro des bots)
 
 - **`ArchBot.ResetLevel`** (0 par défaut : jamais) : un bot autonome qui atteint ce niveau quitte le monde au calme, son

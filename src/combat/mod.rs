@@ -2,6 +2,7 @@
 //! dégâts et l'expérience sont calculés par le serveur ; le moteur décide seulement qui attaquer, quand se
 //! placer, quelle compétence lancer et quand se protéger.
 
+pub mod caution;
 pub mod classes;
 pub mod support;
 pub mod survival;

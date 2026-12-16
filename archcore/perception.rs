@@ -151,8 +151,11 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
             aggro_others,
             hit_range: st.monsters.stats_for(m).hit_range as f64,
             quest: wanted.contains(&m.tid),
+            aggressive: st.monsters.ai_of(m.cid).and_then(|a| a.preemptive.as_ref()).filter(|a| a.allows(p.ch.level)).map(|a| a.range).unwrap_or(0.0),
+            pack: 1,
         });
     }
+    archbot::combat::targeting::set_packs(&out.me, &mut out.monsters);
     // Joueurs (vrais et bots) à portée ; le maître à toute distance.
     let far = cfg.far_from_players_units;
     let mut real_player_near = false;

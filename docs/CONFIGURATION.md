@@ -50,13 +50,15 @@ signalée ; tout est écrit dans le journal du serveur. Chaque clé est lue par 
 | `ArchBot.HealAllies` | 1 | 0, 1 | Soigner les membres de son groupe et le maître d'un compagnon (et leur donner ses renforcements avec `Buffs`) |
 | `ArchBot.Buffs` | 1 | 0, 1 | Entretenir ses renforcements (compétences amies à effet durable), relancés à leur fin |
 | `ArchBot.TargetLevelBelow` / `Above` | 6 / 2 | 0–120 | Fenêtre de niveau des cibles choisies |
+| `ArchBot.MaxPack` | 5 | 0–50 | Monstres affrontés à la fois au plus (la cible et ceux qui attaqueraient d'eux-mêmes) ; deux de plus par membre du groupe ; 0 : sans limite |
+| `ArchBot.LearnFromDeaths` | 1 | 0/1 | Un bot mort évite l'endroit (15 min, doublées à chaque mort au même endroit, 2 h au plus), vise plus faible et moins nombreux (un cran par mort, 4 au plus ; 40 victoires ou un niveau en enlèvent un) et fuit un combat qu'il perd |
 | `ArchBot.FleeHpPercent` | 20 | 0–100 | Fuite sous ce % de PV (sans potion, en surnombre ou face à plus fort) ; 0 : jamais |
 | `ArchBot.RestHpPercent` / `RestUntilPercent` | 45 / 85 | 0–100 | Repos hors combat entre ces deux seuils |
 | `ArchBot.PotionHpPercent` / `PotionMpPercent` | 50 / 20 | 0–100 | Potion de vie / de mana sous ces seuils (potions de l'inventaire seulement) |
 | `ArchBot.EngageHpPercent` | 60 | 0–100 | Un bot autonome n'engage qu'au-dessus de ce % de PV |
 | `ArchBot.ResurrectDelaySeconds` | 8 | 0–3600 | Attente avant la résurrection au village |
 | `ArchBot.FarFromPlayersUnits` | 30000 | 0–10⁷ | Distance au plus proche vrai joueur au-delà de laquelle un bot est « loin » |
-| `ArchBot.FarTickDivisor` | 4 | 1–100 | Un bot loin ne pense qu'un tour sur n |
+| `ArchBot.FarTickDivisor` | 4 | 1–100 | Un bot loin ne pense qu'un tour sur n, sauf blessé en combat (sous 80 % de PV) |
 | `ArchBot.CommandLevel` | 2 | 0–9 | Niveau MJ de `/bot stats`, `spawn`, `despawn`, `population` (0 : désactivées) |
 | `ArchBot.AccountPrefix` | `archbot_` | texte | Préfixe des comptes des bots |
 | `ArchBot.NamePrefix` | vide | texte | Préfixe des noms des personnages |

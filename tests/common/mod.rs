@@ -61,11 +61,13 @@ pub struct Mob {
     pub respawn_at: Option<f64>,
     /// Instant de la mort : le cadavre reste visible 20 s, comme sur le serveur.
     pub died_at: Option<f64>,
+    /// Distance à laquelle il attaque de lui-même (0 : seulement s'il est frappé).
+    pub aggressive: f64,
 }
 
 impl Mob {
     pub fn new(id: EntityId, pos: Pos, level: i32, hp: i32, damage: i32) -> Self {
-        Mob { id, pos, home: pos, level, hp, hp_max: hp, alive: true, aggro: Vec::new(), hit_range: 100.0, damage, next_hit: 0.0, respawn_at: None, died_at: None }
+        Mob { id, pos, home: pos, level, hp, hp_max: hp, alive: true, aggro: Vec::new(), hit_range: 100.0, damage, next_hit: 0.0, respawn_at: None, died_at: None, aggressive: 0.0 }
     }
 }
 
@@ -257,8 +259,11 @@ impl Sim {
                 aggro_others: m.aggro.iter().any(|a| *a != self.me.id && Some(*a) != master),
                 hit_range: m.hit_range,
                 quest: false,
+                aggressive: m.aggressive,
+                pack: 1,
             });
         }
+        archbot::combat::targeting::set_packs(&p.me, &mut p.monsters);
         for i in &self.items {
             p.items.push(GroundItemView { id: i.id, pos: i.pos, mine: i.owner == self.me.id, gold: false });
         }
@@ -655,7 +660,12 @@ impl Sim {
                 continue;
             }
             if !m.aggro.contains(&me_id) {
-                continue;
+                // Comme le serveur : un monstre agressif engage qui passe à sa portée, sauf un mort ou un invincible.
+                if m.aggressive > 0.0 && !self.me.dead && !self.me.invincible && m.pos.dist2d(me_pos) <= m.aggressive {
+                    m.aggro.push(me_id);
+                } else {
+                    continue;
+                }
             }
             let dist = m.pos.dist2d(me_pos);
             if dist > 5000.0 || self.me.dead || self.me.invincible {
@@ -663,7 +673,7 @@ impl Sim {
                 continue;
             }
             if dist > m.hit_range + 50.0 {
-                m.pos = m.pos.step_toward(me_pos, 350.0 * dt);
+                m.pos = m.pos.step_toward(me_pos, if m.aggressive > 0.0 { 600.0 } else { 350.0 } * dt);
             } else if self.t >= m.next_hit {
                 m.next_hit = self.t + 1.5;
                 damage_taken += m.damage;

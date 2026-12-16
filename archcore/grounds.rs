@@ -16,8 +16,9 @@ use std::collections::HashMap;
 pub const CELL: f64 = 3000.0;
 /// Monstres de la fenêtre de niveau au moins pour qu'un terrain convienne.
 pub const MIN_PREY: usize = 6;
-/// Terrains proposés au moteur, du plus proche au plus lointain.
-pub const PROPOSED: usize = 3;
+/// Terrains proposés au moteur, du plus proche au plus lointain (assez pour qu'il en reste quand les plus proches sont
+/// écartés : morts récentes, sol inaccessible).
+pub const PROPOSED: usize = 12;
 
 #[derive(Clone, Debug)]
 pub struct Ground {
@@ -85,7 +86,7 @@ impl Grounds {
     /// Terrains qui conviennent à un bot de niveau `level` (fenêtre `below` / `above`), à `max` unités au plus de
     /// `from`, du plus proche au plus lointain, `PROPOSED` au plus.
     pub fn for_level(&self, level: i32, below: i32, above: i32, from: Pos, max: f64) -> Vec<Pos> {
-        let (lo, hi) = (level - below, level + above);
+        let (lo, hi) = (level - below, (level + above).max(1));
         let mut v: Vec<(f64, Pos)> = self
             .list
             .iter()

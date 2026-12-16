@@ -20,6 +20,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Sous cette part de PV, un bot en combat pense à chaque tour, même loin des vrais joueurs.
+const DANGER_BELOW: f64 = 0.8;
 /// Entre deux remises à zéro automatiques.
 const RESET_EVERY: Duration = Duration::from_secs(60);
 /// Attente au plus avant de faire sortir un bot en combat ou mort quand la population visée baisse.
@@ -54,6 +56,7 @@ pub struct BotEntry {
     pub quests_seen: (u32, u32, u32),
     /// Départs vers un terrain de chasse déjà annoncés au journal, passages chez le marchand déjà comptés.
     pub relocations_seen: u32,
+    pub ways_out_seen: u32,
     pub shops_seen: u32,
     pub repairs_seen: u32,
     pub portal_trips_seen: u32,
@@ -210,7 +213,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, ways_out_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -460,17 +463,19 @@ impl Manager {
             // Terrains de chasse de son niveau (bots autonomes), refaits à chaque niveau gagné et chaque minute.
             if let (Some(e), Some(pl)) = (self.bots.get_mut(&sid), st.players.get(&sid)) {
                 if master.is_none() && e.grounds_for.is_none_or(|(lv, at)| lv != pl.ch.level || now.duration_since(at) >= Duration::from_secs(60)) {
+                    // Fenêtre de niveau selon la prudence du bot : plus basse après des morts.
+                    let (below, above) = e.brain.caution().level_window(&self.cfg);
                     if let Some(g) = &self.grounds {
-                        e.grounds = g.for_level(pl.ch.level, self.cfg.target_level_below, self.cfg.target_level_above, perception::to_pos(pl.ch.pos()), self.cfg.max_travel_units);
+                        e.grounds = g.for_level(pl.ch.level, below, above, perception::to_pos(pl.ch.pos()), self.cfg.max_travel_units);
                     }
                     e.merchant = self.merchants.as_ref().and_then(|m| m.for_player(&world.ctx, pl, self.cfg.max_travel_units));
                     e.repairer = self.repairers.as_ref().and_then(|r| r.nearest(perception::to_pos(pl.ch.pos()), self.cfg.max_travel_units));
                     e.gear = self.gear_shops.as_ref().and_then(|g| g.for_player(&world.ctx, pl, self.cfg.max_travel_units));
                     e.portal_routes = match (&self.portals, &self.grounds) {
-                        (Some(n), Some(g)) => n.routes(&world.ctx, g, pl.ch.level, self.cfg.target_level_below, self.cfg.target_level_above, pl.factors.ftype[0] as i64, perception::to_pos(pl.ch.pos())),
+                        (Some(n), Some(g)) => n.routes(&world.ctx, g, pl.ch.level, below, above, pl.factors.ftype[0] as i64, perception::to_pos(pl.ch.pos())),
                         _ => Vec::new(),
                     };
-                    e.quest_offer = self.quests.as_ref().and_then(|b| b.offer(&world.ctx, pl, self.cfg.max_travel_units, self.cfg.target_level_above));
+                    e.quest_offer = self.quests.as_ref().and_then(|b| b.offer(&world.ctx, pl, self.cfg.max_travel_units, above));
                     e.grounds_for = Some((pl.ch.level, now));
                 }
             }
@@ -509,7 +514,9 @@ impl Manager {
                         }
                     }
                 }
-                if !p.real_player_near && self.cfg.far_tick_divisor > 1 && (self.tick / slices) % self.cfg.far_tick_divisor as u64 != 0 {
+                // Loin des vrais joueurs, un bot pense moins souvent, sauf en danger : potions et fuite n'attendent pas.
+                let danger = p.me.in_combat && p.me.hp_ratio() < DANGER_BELOW;
+                if !p.real_player_near && !danger && self.cfg.far_tick_divisor > 1 && (self.tick / slices) % self.cfg.far_tick_divisor as u64 != 0 {
                     continue;
                 }
                 let e = self.bots.get_mut(&sid).unwrap();
@@ -526,6 +533,15 @@ impl Manager {
                 let s = e.brain.stats;
                 self.metrics.kills += (s.kills - e.counted.0) as u64;
                 self.metrics.deaths += (s.deaths - e.counted.1) as u64;
+                if s.deaths > e.counted.1 {
+                    // Terrains refaits tout de suite, à la mesure de sa nouvelle prudence.
+                    e.grounds_for = None;
+                    if self.cfg.learn_from_deaths && e.brain.companion().is_none() {
+                        let (below, above) = e.brain.caution().level_window(&self.cfg);
+                        let level = st.players.get(&sid).map(|p| p.ch.level).unwrap_or(1);
+                        info!("[archbot] {} est mort : endroit évité, prudence {} (monstres de niveau {} à {})", e.name, e.brain.caution().notch(), (level - below).max(1), (level + above).max(1));
+                    }
+                }
                 self.metrics.level_ups += (s.level_ups - e.counted.2) as u64;
                 self.metrics.exp_gained = self.metrics.exp_gained.saturating_add(s.exp_gained - e.counted.3);
                 e.counted = (s.kills, s.deaths, s.level_ups, s.exp_gained);
@@ -556,6 +572,14 @@ impl Manager {
                     self.metrics.shop_visits += (s.shop_visits - e.shops_seen) as u64;
                     e.shops_seen = s.shop_visits;
                 }
+                if s.ways_out > e.ways_out_seen {
+                    e.ways_out_seen = s.ways_out;
+                    if let Some(pl) = st.players.get(&sid) {
+                        let here = perception::to_pos(pl.ch.pos());
+                        let to = e.brain.goal().unwrap_or(here);
+                        info!("[archbot] {} était enfermé en {:.0}, {:.0} : il rejoint le sol libre en {:.0}, {:.0} ({:.0} unités)", e.name, here.x, here.z, to.x, to.z, to.dist2d(here));
+                    }
+                }
                 if s.relocations > e.relocations_seen {
                     self.metrics.relocations += (s.relocations - e.relocations_seen) as u64;
                     e.relocations_seen = s.relocations;
@@ -576,6 +600,16 @@ impl Manager {
         self.metrics.record_tick(started.elapsed(), thought);
         if self.cfg.debug && self.tick % 20 == 0 {
             info!("[archbot] {}", self.metrics.report().replace('\n', " | "));
+        }
+        // Mise au point : chaque minute, ce que fait chaque bot.
+        if self.cfg.debug && self.tick % (60_000 / self.cfg.ai_interval_ms.max(1)).max(1) == 0 {
+            for (sid, e) in &self.bots {
+                if let Some(pl) = st.players.get(sid) {
+                    let here = perception::to_pos(pl.ch.pos());
+                    let free = archbot::movement::pathfinding::reachable(&terrain, here, 2000);
+                    info!("[archbot] état de {} (niveau {}) : {} ; sol {}, {free} case(s) accessibles, {} terrain(s) à pied et {} par portail", e.name, pl.ch.level, e.brain.trace_line(here, now), if archbot::world::Terrain::is_blocked(&terrain, here.x as f64, here.z as f64) { "bloqué" } else { "libre" }, e.grounds.len(), e.portal_routes.len());
+                }
+            }
         }
     }
 }

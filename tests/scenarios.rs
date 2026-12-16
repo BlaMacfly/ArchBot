@@ -59,6 +59,30 @@ fn deplacement_contourne_les_obstacles() {
     assert!(brain.stats.explorations >= 2, "plusieurs explorations : {:?}", brain.stats);
 }
 
+/// Test 2 ter — Enfermé : arrêté sur un pâté de sol bloqué, ou dans une enceinte sans porte loin de son point d'ancrage, le
+/// bot rejoint le sol libre et repart.
+#[test]
+fn bot_enferme_sort_et_repart() {
+    for start in [Pos::new(20_200.0, 0.0, 200.0), Pos::new(20_200.0, 0.0, 4200.0)] {
+        let mut sim = Sim::new(warrior(1, Pos::new(0.0, 0.0, 0.0)));
+        // Pâté bloqué de 5 × 5 cellules autour du premier départ, enceinte fermée autour du second.
+        for x in 48..=52 {
+            sim.terrain.wall_x(x, -2, 2);
+        }
+        sim.terrain.wall_x(47, 7, 13);
+        sim.terrain.wall_x(53, 7, 13);
+        sim.terrain.wall_z(7, 47, 53);
+        sim.terrain.wall_z(13, 47, 53);
+        sim.me.pos = start;
+        let mut brain = Brain::new(7);
+        let cfg = BotConfig { explore_radius: 5000.0, ..Default::default() };
+        sim.run(&mut brain, &cfg, 300.0, 0.5);
+        assert_eq!(brain.stats.ways_out, 1, "{start:?} : {:?}", sim.trace);
+        assert!(brain.stats.explorations >= 3, "{start:?} : {:?}", brain.stats);
+        assert!(sim.me.pos.dist2d(start) > 1200.0, "{:?}", sim.me.pos);
+    }
+}
+
 /// Test 3 — Combat : le bot détecte un monstre, s'en approche, l'attaque, le tue et ramasse le butin.
 #[test]
 fn combat_detecte_attaque_tue_et_ramasse() {
@@ -1135,4 +1159,52 @@ fn roles_de_groupe_soigneur_et_degats() {
     brain.hire(42, "Chef", 300.0, (0, 1), sim.now());
     sim.run(&mut brain, &cfg(), 10.0, 0.5);
     assert!(sim.actions.get("attack").copied().unwrap_or(0) >= 1);
+}
+
+/// Un bot de niveau 20 pris à partie par une meute mortelle et agressive à 6000 unités à l'est, et deux terrains
+/// proposés : celui de la meute (le plus proche) et un terrain paisible à l'ouest.
+fn monde_a_la_meute() -> (Sim, Pos, Pos) {
+    let (deadly, calm) = (Pos::new(6000.0, 0.0, 0.0), Pos::new(-12_000.0, 0.0, 0.0));
+    let mut me = warrior(1, Pos::new(0.0, 0.0, 0.0));
+    me.level = 20;
+    me.hp = 400;
+    me.hp_max = 400;
+    let mut sim = Sim::new(me);
+    sim.scan_radius = Some(4000.0);
+    sim.respawn_secs = Some(10.0);
+    for i in 0..6u32 {
+        let mut m = Mob::new(0x5000_0300 + i, Pos::new(deadly.x + 150.0 * i as f32, 0.0, 100.0 * (i % 2) as f32), 20, 900, 60);
+        m.aggressive = 900.0;
+        sim.mobs.push(m);
+        sim.mobs.push(Mob::new(0x5000_0400 + i, Pos::new(calm.x - 400.0 * i as f32, 0.0, 300.0 * (i % 2) as f32), 18, 60, 3));
+    }
+    sim.hunting_grounds = vec![deadly, calm];
+    (sim, deadly, calm)
+}
+
+/// Prudence : tué par une meute, le bot n'y retourne pas, devient plus prudent et chasse sur l'autre terrain ; sans
+/// `ArchBot.LearnFromDeaths`, il y meurt encore et encore.
+#[test]
+fn mort_retenue_terrain_evite() {
+    let (mut sim, deadly, calm) = monde_a_la_meute();
+    let cfg = BotConfig { max_pack: 0, ..cfg() };
+    let mut brain = Brain::new(31);
+    sim.run(&mut brain, &cfg, 900.0, 0.5);
+    let (mut old, ..) = monde_a_la_meute();
+    let mut naive = Brain::new(31);
+    old.run(&mut naive, &BotConfig { learn_from_deaths: false, ..cfg.clone() }, 900.0, 0.5);
+    assert!((1..=2).contains(&brain.stats.deaths), "{:?}", brain.stats);
+    assert!(naive.stats.deaths >= brain.stats.deaths * 3, "sans mémoire : {:?}", naive.stats);
+    assert!(brain.camp().is_some_and(|c| c.dist2d(calm) <= 5000.0 && c.dist2d(deadly) > 5000.0), "chasse ailleurs : {:?}", brain.camp());
+    assert!(brain.stats.kills > naive.stats.kills, "{:?} / {:?}", brain.stats, naive.stats);
+}
+
+/// Meute : le nombre de monstres à affronter à la fois (`ArchBot.MaxPack`) l'écarte avant même la première mort.
+#[test]
+fn meute_trop_nombreuse_laissee() {
+    let (mut sim, deadly, _) = monde_a_la_meute();
+    let mut brain = Brain::new(32);
+    sim.run(&mut brain, &BotConfig { max_pack: 3, ..cfg() }, 600.0, 0.5);
+    assert!(sim.mobs.iter().filter(|m| m.pos.dist2d(deadly) < 3000.0).all(|m| m.hp == m.hp_max || !m.aggro.is_empty()), "la meute n'est pas attaquée");
+    assert!(brain.stats.kills >= 5, "{:?}", brain.stats);
 }

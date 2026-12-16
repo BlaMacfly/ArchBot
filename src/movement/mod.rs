@@ -82,6 +82,15 @@ impl Navigator {
         }
     }
 
+    /// Fixe un but rejoint en ligne droite, obstacles compris : la seule façon de quitter un sol bloqué.
+    pub fn set_straight(&mut self, from: Pos, goal: Pos, now: Instant) {
+        self.clear();
+        self.goal = Some(goal);
+        self.path.push_back(goal);
+        self.last_pos = Some(from);
+        self.last_progress = Some(now);
+    }
+
     /// Replanifie depuis `from` vers le but courant (après un blocage) ; faux si impossible ou trop d'essais.
     pub fn replan(&mut self, terrain: &dyn Terrain, from: Pos, now: Instant) -> bool {
         let Some(goal) = self.goal else { return false };

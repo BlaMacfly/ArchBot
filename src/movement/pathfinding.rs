@@ -6,7 +6,7 @@
 
 use crate::world::{Pos, Terrain};
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
 /// Nœuds explorés au plus par recherche, pour borner le temps CPU d'un tour d'IA.
 pub const DEFAULT_MAX_NODES: usize = 3000;
@@ -74,6 +74,76 @@ pub fn cells_on_segment(cell: f64, a: Pos, b: Pos) -> Vec<Cell> {
 pub fn line_clear(terrain: &dyn Terrain, a: Pos, b: Pos) -> bool {
     let cell = terrain.cell_size();
     cells_on_segment(cell, a, b).into_iter().all(|c| !blocked(terrain, cell, c))
+}
+
+/// Cellules accessibles depuis `from` (elle comprise) sans traverser de sol bloqué ni couper un coin, `max` au plus.
+fn region(terrain: &dyn Terrain, from: Cell, max: usize) -> HashSet<Cell> {
+    let cell = terrain.cell_size();
+    let mut seen = HashSet::from([from]);
+    let mut open = VecDeque::from([from]);
+    while let Some(c) = open.pop_front() {
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let next = (c.0 + dx, c.1 + dz);
+            if seen.len() >= max {
+                return seen;
+            }
+            if !blocked(terrain, cell, next) && seen.insert(next) {
+                open.push_back(next);
+            }
+        }
+    }
+    seen
+}
+
+/// Nombre de cellules accessibles depuis `from`, `max` au plus : un petit nombre est une poche fermée.
+pub fn reachable(terrain: &dyn Terrain, from: Pos, max: usize) -> usize {
+    region(terrain, cell_of(terrain.cell_size(), from), max).len()
+}
+
+/// Une région de moins de cellules que cela est une poche : on n'y trouve ni terrain de chasse ni marchand.
+pub const OPEN_REGION: usize = 2000;
+/// Distance de recherche d'une sortie, en cellules.
+const WAY_OUT_CELLS: i64 = 60;
+
+/// Sortie pour qui se tient sur du sol bloqué ou dans une poche fermée (fuite, poursuite ou téléportation y mènent) : la
+/// cellule la plus proche d'une région ouverte, à rejoindre en ligne droite. `None` si `from` est déjà en terrain ouvert,
+/// ou si rien n'est trouvé à `WAY_OUT_CELLS` cellules.
+pub fn way_out(terrain: &dyn Terrain, from: Pos) -> Option<Pos> {
+    if !from.is_finite() {
+        return None;
+    }
+    let cell = terrain.cell_size();
+    let start = cell_of(cell, from);
+    let mut pockets: HashSet<Cell> = HashSet::new();
+    if !blocked(terrain, cell, start) {
+        pockets = region(terrain, start, OPEN_REGION);
+        if pockets.len() >= OPEN_REGION {
+            return None;
+        }
+    }
+    // Cellules candidates par distance croissante.
+    let mut around: Vec<(i64, Cell)> = Vec::new();
+    for dx in -WAY_OUT_CELLS..=WAY_OUT_CELLS {
+        for dz in -WAY_OUT_CELLS..=WAY_OUT_CELLS {
+            let d2 = dx * dx + dz * dz;
+            if d2 > 0 && d2 <= WAY_OUT_CELLS * WAY_OUT_CELLS {
+                around.push((d2, (start.0 + dx, start.1 + dz)));
+            }
+        }
+    }
+    around.sort_unstable();
+    for (_, c) in around {
+        if pockets.contains(&c) || blocked(terrain, cell, c) {
+            continue;
+        }
+        let r = region(terrain, c, OPEN_REGION);
+        if r.len() >= OPEN_REGION {
+            let p = center(cell, c, from.y);
+            return Some(Pos::new(p.x, terrain.height(p.x as f64, p.z as f64).unwrap_or(from.y), p.z));
+        }
+        pockets.extend(r);
+    }
+    None
 }
 
 /// Chemin de `from` à `to` : points de passage (centres de cellules), le dernier étant `to` exactement.
@@ -182,6 +252,28 @@ pub fn plan(terrain: &dyn Terrain, from: Pos, to: Pos, max_nodes: usize) -> Opti
 pub mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn sortie_d_une_poche_ou_du_sol_bloque() {
+        // Poche de 3 × 3 cellules entourée d'un mur d'une cellule.
+        let mut t = GridTerrain::new(100.0);
+        for i in -2..=2 {
+            for c in [(i, -2), (i, 2), (-2, i), (2, i)] {
+                t.blocked.insert(c);
+            }
+        }
+        let at = |x: i64, z: i64| center(100.0, (x, z), 0.0);
+        // En terrain ouvert : rien à faire.
+        assert!(way_out(&t, at(10, 10)).is_none());
+        assert!(find_path(&t, at(0, 0), at(10, 10), 3000).is_none());
+        // Dans la poche, et debout sur le mur : une cellule libre du dehors.
+        for from in [at(0, 0), at(2, 0)] {
+            let out = way_out(&t, from).expect("sortie");
+            let c = cell_of(100.0, out);
+            assert!(c.0.abs() > 2 || c.1.abs() > 2, "{c:?}");
+            assert!(find_path(&t, out, at(10, 10), 3000).is_some());
+        }
+    }
 
     /// Terrain de test : cellules bloquées (indices de cellule), hauteur constante.
     pub struct GridTerrain {

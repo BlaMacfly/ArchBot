@@ -326,6 +326,25 @@ ArchBot.Buffs = 1
 ArchBot.TargetLevelBelow = 6
 ArchBot.TargetLevelAbove = 2
 
+#    ArchBot.MaxPack
+#        Monstres qu'un bot autonome accepte d'affronter à la fois : celui qu'il
+#        vise et ceux qui attaqueraient d'eux-mêmes en le voyant venir. Au-delà,
+#        il choisit une autre cible. Un groupe en accepte deux de plus par membre
+#        (0 à 50 ; 0 : sans limite).
+#        Défaut : 5
+
+ArchBot.MaxPack = 5
+
+#    ArchBot.LearnFromDeaths
+#        Un bot autonome retient ses morts : il évite l'endroit (15 minutes, puis
+#        le double à chaque mort au même endroit, 2 heures au plus) et chasse des
+#        monstres plus faibles et moins nombreux, un cran par mort (4 au plus),
+#        jusqu'à 40 victoires de suite ou un niveau gagné par cran. Il fuit aussi
+#        un combat qu'il est en train de perdre sans attendre FleeHpPercent.
+#        Défaut : 1
+
+ArchBot.LearnFromDeaths = 1
+
 #    ArchBot.FleeHpPercent
 #        Sous ce pourcentage de PV, un bot attaqué fuit vers son refuge s'il n'a
 #        plus de potion, s'il a plusieurs agresseurs ou si l'un est bien plus haut
@@ -445,7 +464,7 @@ ArchBot.BotsPerTick = 50
 
 #    ArchBot.FarFromPlayersUnits, ArchBot.FarTickDivisor
 #        Un bot sans vrai joueur à moins de FarFromPlayersUnits ne pense qu'un
-#        tour sur FarTickDivisor (1 : toujours).
+#        tour sur FarTickDivisor (1 : toujours), sauf blessé en combat.
 #        Défaut : 30000 et 4
 
 ArchBot.FarFromPlayersUnits = 30000

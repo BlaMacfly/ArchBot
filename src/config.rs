@@ -96,6 +96,10 @@ pub struct BotConfig {
     /// `ArchBot.TargetLevelBelow`, `ArchBot.TargetLevelAbove` : fenêtre de niveau des cibles.
     pub target_level_below: i32,
     pub target_level_above: i32,
+    /// `ArchBot.MaxPack` : monstres qu'un bot autonome accepte d'affronter à la fois (0 : sans limite).
+    pub max_pack: u32,
+    /// `ArchBot.LearnFromDeaths` : un bot mort évite l'endroit et devient plus prudent.
+    pub learn_from_deaths: bool,
     /// Seuils de PV en pour cent : fuite, repos (début, fin), potion, engagement.
     pub flee_hp_pct: f64,
     pub rest_hp_pct: f64,
@@ -185,6 +189,8 @@ impl Default for BotConfig {
             buffs: true,
             target_level_below: 6,
             target_level_above: 2,
+            max_pack: 5,
+            learn_from_deaths: true,
             flee_hp_pct: 20.0,
             rest_hp_pct: 45.0,
             rest_until_pct: 85.0,
@@ -257,6 +263,8 @@ pub const KEYS: &[&str] = &[
     "ArchBot.Buffs",
     "ArchBot.TargetLevelBelow",
     "ArchBot.TargetLevelAbove",
+    "ArchBot.MaxPack",
+    "ArchBot.LearnFromDeaths",
     "ArchBot.FleeHpPercent",
     "ArchBot.RestHpPercent",
     "ArchBot.RestUntilPercent",
@@ -460,6 +468,8 @@ impl BotConfig {
             buffs: r.flag("ArchBot.Buffs", d.buffs),
             target_level_below: r.bounded("ArchBot.TargetLevelBelow", d.target_level_below, 0, 120),
             target_level_above: r.bounded("ArchBot.TargetLevelAbove", d.target_level_above, 0, 120),
+            max_pack: r.bounded("ArchBot.MaxPack", d.max_pack, 0, 50),
+            learn_from_deaths: r.flag("ArchBot.LearnFromDeaths", d.learn_from_deaths),
             flee_hp_pct: r.bounded("ArchBot.FleeHpPercent", d.flee_hp_pct, 0.0, 100.0),
             rest_hp_pct,
             rest_until_pct,

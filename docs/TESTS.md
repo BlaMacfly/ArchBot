@@ -270,6 +270,21 @@ compagnon gardé ; en base, 99 personnages marqués supprimés. `ResetLevel = 5`
 de la réserve au niveau 5 ou plus écartés à l'entrée, puis Reihaesos, Huzym et Hiazuthhod remplacés après avoir atteint
 le niveau 5 (aussitôt, ou à la fin du combat) ; 0 erreur.
 
+Prudence et bots enfermés (16 décembre 2026) : mêmes bots de départ (copie d'une vraie population), même durée (30 min),
+une seule passe par version, donc des ordres de grandeur.
+
+| Jeu de bots | Version | Victoires | Morts | Expérience |
+|---|---|---|---|---|
+| 20 bots, niveaux 5 à 26 | avant | 666 | 2 | 179 160 |
+| 20 bots, niveaux 5 à 26 | après | 1122 | 1 | 266 257 |
+| 7 bots de niveau 20 à 26, zone où ils mouraient le plus | avant | 430 | 1 | 212 859 |
+| 7 bots de niveau 20 à 26, zone où ils mouraient le plus | après | 603 | 1 | 283 299 |
+
+Les morts sont trop rares en 30 min pour mesurer leur baisse. Le gain vient surtout des bots enfermés : Vucurnox,
+Mikrialaek, Leibrad et Kreiarn, immobiles avant, repartent dans les 25 premières secondes. Une première version, qui
+fuyait plus tôt sans contrôler le trajet, laissait des bots arrêtés en cours de mesure : d'où la correction de la fuite.
+0 erreur ; `sim bots` 18/18 ; 422 tests ArchCore, 115 tests ArchBot.
+
 Achat d'équipement des compagnons (16 décembre 2026) : `sim bots … companion test test Testeur 1`, Geidrond (niveau 6)
 avec une Short Sword et sans arme de rechange : 15 s après l'arrivée du joueur près de Shorty, il achète une Mace (2000)
 et la porte (9/9, potions en nombre : course chez Darryl « NOT RUN »). Dans un autre essai, monté en niveau, il achète

@@ -7,6 +7,7 @@
 
 use super::targeting::Threat;
 use crate::config::BotConfig;
+use crate::movement::pathfinding::line_clear;
 use crate::world::{MonsterView, Pos, PotionKind, SelfView, Terrain};
 use std::time::{Duration, Instant};
 
@@ -27,7 +28,13 @@ pub fn should_flee(me: &SelfView, threat: &Threat, cfg: &BotConfig) -> bool {
     if me.ammo == Some(0) {
         return true;
     }
-    me.hp_ratio() * 100.0 < cfg.flee_hp_pct && (me.hp_potions == 0 || threat.count >= 2 || threat.max_level > me.level + 2)
+    me.hp_ratio() * 100.0 < cfg.flee_hp_pct && outmatched(me, threat)
+}
+
+/// La situation ne se retournera pas d'elle-même : plus de potion, plusieurs agresseurs, ou un agresseur nettement plus
+/// haut.
+pub fn outmatched(me: &SelfView, threat: &Threat) -> bool {
+    me.hp_potions == 0 || threat.count >= 2 || threat.max_level > me.level + 2
 }
 
 /// Potion à boire maintenant : vie d'abord, mana ensuite (lanceurs), si le délai est passé.
@@ -57,7 +64,7 @@ pub fn should_rest(me: &SelfView, cfg: &BotConfig, resting: bool) -> bool {
 /// Point de fuite : le refuge s'il est à portée, sinon un bond à l'opposé du barycentre des menaces, en
 /// essayant plusieurs angles pour éviter le sol bloqué.
 pub fn flee_point(me: &SelfView, threats: &[&MonsterView], terrain: &dyn Terrain) -> Pos {
-    if me.home.dist2d(me.pos) <= HOME_REACH && me.home.dist2d(me.pos) > 100.0 {
+    if me.home.dist2d(me.pos) <= HOME_REACH && me.home.dist2d(me.pos) > 100.0 && line_clear(terrain, me.pos, me.home) {
         return me.home;
     }
     let (mut cx, mut cz) = (0.0f64, 0.0f64);
@@ -76,14 +83,21 @@ pub fn flee_point(me: &SelfView, threats: &[&MonsterView], terrain: &dyn Terrain
         dx /= len;
         dz /= len;
     }
-    for angle in [0.0f64, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, std::f64::consts::PI] {
-        let (s, c) = angle.sin_cos();
-        let (rx, rz) = (dx * c - dz * s, dx * s + dz * c);
-        let x = me.pos.x as f64 + rx * FLEE_LEG;
-        let z = me.pos.z as f64 + rz * FLEE_LEG;
-        if !terrain.is_blocked(x, z) {
-            let y = terrain.height(x, z).unwrap_or(me.pos.y);
-            return Pos::new(x as f32, y, z as f32);
+    // D'abord un trajet dégagé de bout en bout (au besoin plus court) : une fuite à travers un obstacle laisserait le
+    // bot arrêté sur du sol bloqué. À défaut, une arrivée libre.
+    for (leg, whole) in [(FLEE_LEG, true), (FLEE_LEG * 0.5, true), (FLEE_LEG, false)] {
+        for angle in [0.0f64, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, std::f64::consts::PI] {
+            let (s, c) = angle.sin_cos();
+            let (rx, rz) = (dx * c - dz * s, dx * s + dz * c);
+            let x = me.pos.x as f64 + rx * leg;
+            let z = me.pos.z as f64 + rz * leg;
+            if terrain.is_blocked(x, z) {
+                continue;
+            }
+            let to = Pos::new(x as f32, terrain.height(x, z).unwrap_or(me.pos.y), z as f32);
+            if !whole || line_clear(terrain, me.pos, to) {
+                return to;
+            }
         }
     }
     me.home
@@ -92,7 +106,22 @@ pub fn flee_point(me: &SelfView, threats: &[&MonsterView], terrain: &dyn Terrain
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::movement::pathfinding::tests::GridTerrain;
     use crate::world::OpenTerrain;
+
+    #[test]
+    fn fuite_sans_traverser_un_obstacle() {
+        // Menace à l'ouest, long mur mince à l'est : la fuite droit devant finirait derrière lui.
+        let mut t = GridTerrain::new(400.0);
+        t.wall_x(2, -20, 20);
+        let me = SelfView { pos: Pos::new(200.0, 0.0, 200.0), home: Pos::new(90_000.0, 0.0, 0.0), ..Default::default() };
+        let m = MonsterView { pos: Pos::new(-100.0, 0.0, 200.0), alive: true, ..Default::default() };
+        let to = flee_point(&me, &[&m], &t);
+        assert!(line_clear(&t, me.pos, to) && to.dist2d(me.pos) > 500.0, "{to:?}");
+        // Refuge proche, mais derrière le mur : il n'est pas visé en ligne droite.
+        let me = SelfView { home: Pos::new(1800.0, 0.0, 200.0), ..me };
+        assert!(line_clear(&t, me.pos, flee_point(&me, &[&m], &t)));
+    }
 
     #[test]
     fn fuite() {
