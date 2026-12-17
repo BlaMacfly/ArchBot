@@ -13,9 +13,10 @@ use crate::commands::{Command, HELP};
 use crate::config::BotConfig;
 use crate::movement::{pathfinding, NavStep, Navigator, ARRIVAL_TOLERANCE};
 use crate::party;
-use crate::world::{Action, ClassKind, EntityId, MonsterView, Perception, PortalRoute, Pos, PotionKind, SelfView};
+use crate::world::{Action, ClassKind, EntityId, MonsterView, Perception, PortalRoute, Pos, PotionKind, SelfView, FAR_TRAVEL};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// Attitude d'un compagnon.
@@ -129,6 +130,13 @@ const FLEE_CLEAR_AFTER: Duration = Duration::from_secs(3);
 const RELOCATE_AFTER: u32 = 3;
 /// Longueur d'une étape du voyage vers un terrain de chasse (le chemin de chaque étape est planifié à part).
 const TRAVEL_LEG: f64 = 8000.0;
+/// Étape d'un long trajet tenue pour passée à cette distance.
+const ROUTE_REACH: f64 = 600.0;
+/// Une destination plus lointaine que cela est écartée si la recherche n'y trouve aucun chemin ; plus près, le bot avance
+/// au plus droit.
+const BLIND_TRAVEL: f64 = 24_000.0;
+/// Terrains écartés avec une destination sans chemin : ses voisins n'en ont pas non plus.
+const UNREACHABLE_RADIUS: f64 = 12_000.0;
 /// Délai entre deux recherches d'une sortie (sol bloqué, poche fermée).
 const WAY_OUT_EVERY: Duration = Duration::from_secs(10);
 /// Étapes sans chemin ou bloquées avant d'abandonner un terrain de chasse, et durée de son écart.
@@ -221,7 +229,7 @@ pub struct Brain {
     travel: Option<Pos>,
     travel_fails: u32,
     /// Terrains de chasse écartés (inaccessibles) jusqu'à l'instant donné.
-    refused: Vec<(Pos, Instant)>,
+    refused: Vec<(Pos, Instant, f64)>,
     /// Course chez le marchand en cours (où l'aborder), son début, ses étapes manquées, et la prochaine permise.
     errand: Option<Pos>,
     errand_kind: Errand,
@@ -263,6 +271,11 @@ pub struct Brain {
     /// Un chemin a manqué depuis le dernier contrôle d'enfermement, et l'heure de ce contrôle.
     no_route: bool,
     way_out_at: Option<Instant>,
+    /// Long trajet en cours : sa destination et les étapes qui restent (vide : aucun chemin d'un bout à l'autre, le bot
+    /// avance au plus droit).
+    route: Option<(Pos, VecDeque<Pos>)>,
+    /// Aucun chemin connu vers la destination lointaine : elle est écartée au premier échec, avec ses environs.
+    unreachable: bool,
     /// Dernier (niveau, expérience cumulée) vu : base des gains d'expérience.
     progress: Option<(i32, u64)>,
     rng: StdRng,
@@ -366,9 +379,16 @@ impl Brain {
             mourned: Vec::new(),
             no_route: false,
             way_out_at: None,
+            route: None,
+            unreachable: false,
             progress: None,
             rng: StdRng::seed_from_u64(seed),
         }
+    }
+
+    /// Explorations de suite sans proie à sa mesure.
+    pub fn dry(&self) -> u32 {
+        self.dry
     }
 
     /// But de la marche en cours.
@@ -672,7 +692,7 @@ impl Brain {
                 self.nav.clear();
             } else if now.saturating_duration_since(at) > PORTAL_WAIT {
                 self.portal_sent = None;
-                self.refused.push((r.ground, now + REFUSE_GROUND_FOR));
+                self.refused.push((r.ground, now + REFUSE_GROUND_FOR, 0.0));
             }
         }
 
@@ -902,7 +922,7 @@ impl Brain {
         }
         // Mort en route : cette destination est écartée aussi.
         if let Some(t) = self.travel.take().or(self.portal.take().map(|r| r.ground)) {
-            self.refused.push((t, now + REFUSE_GROUND_FOR));
+            self.refused.push((t, now + REFUSE_GROUND_FOR, 0.0));
             self.dry = RELOCATE_AFTER;
         }
     }
@@ -1378,7 +1398,7 @@ impl Brain {
         // resterait inactif. Il chasse alors là où il est.
         // Course chez le marchand : étape suivante (l'arrivée est traitée par `explore_tick`).
         if let Some(m) = self.errand {
-            let leg = self.travel_leg(p, m);
+            let leg = self.next_leg(p, cfg, m);
             if leg.is_none() {
                 self.route_failed(p.now);
             }
@@ -1386,7 +1406,7 @@ impl Brain {
         }
         // Marche vers le portail de départ d'un itinéraire (son usage est traité par `explore_tick`).
         if let Some(r) = self.portal {
-            let leg = self.travel_leg(p, r.depart);
+            let leg = self.next_leg(p, cfg, r.depart);
             if leg.is_none() {
                 self.route_failed(p.now);
             }
@@ -1401,7 +1421,7 @@ impl Brain {
                 self.travel_fails = 0;
                 self.dry = 0;
             } else {
-                let leg = self.travel_leg(p, t);
+                let leg = self.next_leg(p, cfg, t);
                 if leg.is_none() {
                     self.route_failed(p.now);
                 }
@@ -1413,7 +1433,7 @@ impl Brain {
             self.travel_fails = 0;
             self.dry = 0;
             self.stats.relocations += 1;
-            return self.travel_leg(p, a);
+            return self.next_leg(p, cfg, a);
         } else if cfg.hunting_grounds && self.dry >= RELOCATE_AFTER {
             // Plus de proie à sa mesure ici (village sûr, bot qui a monté de niveau) : un terrain de son niveau.
             match self.choose_ground(p, cfg) {
@@ -1422,14 +1442,14 @@ impl Brain {
                     self.travel_fails = 0;
                     self.dry = 0;
                     self.stats.relocations += 1;
-                    return self.travel_leg(p, g);
+                    return self.next_leg(p, cfg, g);
                 }
                 Some(Route::Portal(r)) => {
                     self.portal = Some(r);
                     self.travel_fails = 0;
                     self.dry = 0;
                     self.stats.relocations += 1;
-                    return self.travel_leg(p, r.depart);
+                    return self.next_leg(p, cfg, r.depart);
                 }
                 None => {}
             }
@@ -1461,28 +1481,60 @@ impl Brain {
     /// impossible ou au moins `PORTAL_GAIN` fois plus longue.
     fn choose_ground(&mut self, p: &Perception, cfg: &BotConfig) -> Option<Route> {
         let now = p.now;
-        self.refused.retain(|(_, until)| now < *until);
+        self.refused.retain(|(_, until, _)| now < *until);
         let here = cfg.explore_radius.max(1500.0);
-        let refused = |g: Pos| self.refused.iter().any(|(r, _)| r.dist2d(g) < here) || cfg.learn_from_deaths && self.caution.avoids(g, now);
+        // L'hôte ne propose au-delà de `MaxTravelUnits` que si rien ne convient plus près.
+        let reach = cfg.max_travel_units * FAR_TRAVEL;
+        let refused = |g: Pos| self.refused.iter().any(|(r, _, around)| r.dist2d(g) < here.max(*around)) || cfg.learn_from_deaths && self.caution.avoids(g, now);
         let walk = p.hunting_grounds
             .iter()
             .copied()
             .filter(|g| {
                 let d = g.dist2d(p.me.pos);
-                d > here && d <= cfg.max_travel_units
+                d > here && d <= reach
             })
             .find(|g| !refused(*g));
         // Par un ou plusieurs portails : le plus court payable (30 % de marge pour la taxe des régions) ; pris si la
         // marche seule est impossible ou bien plus longue.
         let portal = cfg
             .portals
-            .then(|| p.portal_routes.iter().filter(|r| p.me.money >= r.fee + r.fee * 3 / 10 && r.walk(p.me.pos) <= cfg.max_travel_units && r.ground.dist2d(p.me.pos) > here && !refused(r.ground)).min_by(|a, b| a.walk(p.me.pos).total_cmp(&b.walk(p.me.pos))).copied())
+            .then(|| p.portal_routes.iter().filter(|r| p.me.money >= r.fee + r.fee * 3 / 10 && r.walk(p.me.pos) <= reach && r.ground.dist2d(p.me.pos) > here && !refused(r.ground)).min_by(|a, b| a.walk(p.me.pos).total_cmp(&b.walk(p.me.pos))).copied())
             .flatten();
         match (walk, portal) {
             (Some(g), Some(r)) if r.walk(p.me.pos) * PORTAL_GAIN < g.dist2d(p.me.pos) => Some(Route::Portal(r)),
             (Some(g), _) => Some(Route::Walk(g)),
             (None, Some(r)) => Some(Route::Portal(r)),
             (None, None) => None,
+        }
+    }
+
+    /// Étape suivante d'une longue marche vers `t` : le trajet entier est cherché au départ (et refait si le bot s'en est
+    /// éloigné), puis suivi étape par étape ; sans trajet connu, au plus droit (`travel_leg`) si elle est à moins de
+    /// `BLIND_TRAVEL`, sinon `None`.
+    fn next_leg(&mut self, p: &Perception, cfg: &BotConfig, t: Pos) -> Option<Pos> {
+        let here = p.me.pos;
+        if here.dist2d(t) <= TRAVEL_LEG {
+            return self.travel_leg(p, t);
+        }
+        let astray = |s: &Pos| s.dist2d(here) > TRAVEL_LEG * 1.5 && !pathfinding::line_clear(p.terrain, here, *s);
+        if self.route.as_ref().is_none_or(|(to, steps)| to.dist2d(t) > 1.0 || steps.front().is_some_and(astray)) {
+            let steps = pathfinding::route(p.terrain, here, t, p.me.level, cfg.target_level_above);
+            if steps.is_none() && here.dist2d(t) > BLIND_TRAVEL {
+                self.unreachable = true;
+                return None;
+            }
+            self.route = Some((t, steps.unwrap_or_default().into()));
+        }
+        let (_, steps) = self.route.as_mut()?;
+        // Étapes déjà passées : jusqu'à la dernière qui est à portée.
+        if let Some(i) = steps.iter().rposition(|s| s.dist2d(here) <= ROUTE_REACH) {
+            steps.drain(..=i);
+        }
+        match steps.front().copied() {
+            Some(s) if s.dist2d(here) <= TRAVEL_LEG || !pathfinding::line_clear(p.terrain, here, s) => Some(s),
+            // Étape lointaine en vue directe (terrain dégagé) : on s'en approche par bonds.
+            Some(s) => self.travel_leg(p, s),
+            None => self.travel_leg(p, t),
         }
     }
 
@@ -1745,7 +1797,7 @@ impl Brain {
             .filter(|q| !q.done)
             .filter_map(|q| q.area)
             .filter(|a| !(cfg.learn_from_deaths && self.caution.avoids(*a, p.now)))
-            .filter(|a| a.dist2d(center) > here * 2.0 && a.dist2d(p.me.pos) <= cfg.max_travel_units && !self.refused.iter().any(|(r, _)| r.dist2d(*a) < here))
+            .filter(|a| a.dist2d(center) > here * 2.0 && a.dist2d(p.me.pos) <= cfg.max_travel_units && !self.refused.iter().any(|(r, _, around)| r.dist2d(*a) < here.max(*around)))
             .min_by(|a, b| a.dist2d(p.me.pos).total_cmp(&b.dist2d(p.me.pos)))
     }
 
@@ -1869,11 +1921,12 @@ impl Brain {
     /// troisième échec), sinon pour le voyage vers un terrain de chasse.
     fn route_failed(&mut self, now: Instant) {
         self.no_route = true;
+        self.route = None;
         if let (None, Some(r)) = (self.errand, self.portal) {
             // Portail de départ injoignable : le terrain visé est écarté.
             self.travel_fails += 1;
-            if self.travel_fails >= TRAVEL_FAILS {
-                self.refused.push((r.ground, now + REFUSE_GROUND_FOR));
+            if std::mem::take(&mut self.unreachable) || self.travel_fails >= TRAVEL_FAILS {
+                self.refused.push((r.ground, now + REFUSE_GROUND_FOR, 0.0));
                 self.portal = None;
                 self.travel_fails = 0;
             }
@@ -1881,7 +1934,7 @@ impl Brain {
         }
         if self.errand.is_some() {
             self.errand_fails += 1;
-            if self.errand_fails >= TRAVEL_FAILS {
+            if std::mem::take(&mut self.unreachable) || self.errand_fails >= TRAVEL_FAILS {
                 self.abandon_errand(now);
             }
         } else {
@@ -1892,10 +1945,11 @@ impl Brain {
     /// Une étape du voyage sans chemin ou bloquée : au troisième échec, le terrain est écarté dix minutes et le
     /// bot chasse là où il est.
     fn travel_failed(&mut self, now: Instant) {
+        let unreachable = std::mem::take(&mut self.unreachable);
         let Some(t) = self.travel else { return };
         self.travel_fails += 1;
-        if self.travel_fails >= TRAVEL_FAILS {
-            self.refused.push((t, now + REFUSE_GROUND_FOR));
+        if unreachable || self.travel_fails >= TRAVEL_FAILS {
+            self.refused.push((t, now + REFUSE_GROUND_FOR, if unreachable { UNREACHABLE_RADIUS } else { 0.0 }));
             self.travel = None;
             self.travel_fails = 0;
         }

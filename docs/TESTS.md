@@ -270,6 +270,20 @@ compagnon gardé ; en base, 99 personnages marqués supprimés. `ResetLevel = 5`
 de la réserve au niveau 5 ou plus écartés à l'entrée, puis Reihaesos, Huzym et Hiazuthhod remplacés après avoir atteint
 le niveau 5 (aussitôt, ou à la fin du combat) ; 0 erreur.
 
+Bots sans terrain de chasse, fuites répétées et ventes étalées (17 décembre 2026) : mêmes 20 bots de départ, 30 min, une
+passe par version. La dernière ligne réunit les trois lots du 17 décembre, mesurés ensemble.
+
+| Version | Victoires | Bots avec au moins une victoire | Morts | Expérience | Tour d'IA le plus long |
+|---|---|---|---|---|---|
+| avant | 1122 | 11 | 1 | 266 257 | 1290 ms |
+| recherche élargie et longs trajets, sans éviter les monstres | 2038 | 16 | 15 | 499 827 | 1038 ms |
+| les trois lots | 1767 | 17 | 7 | 418 818 | 214 ms |
+
+Les quatre DragonScion (niveaux 5 à 9), qui n'avaient jamais de proie, rejoignent à pied ou par portail des terrains du
+continent humain ; pendant l'essai, deux d'entre eux gagnent deux combats chacun. Ils arrivent sans argent ni réserve de
+potions et restent fragiles : 6 des 7 morts sont les leurs. 0 erreur ; `sim bots` 18/18 ; 423 tests ArchCore, 119 tests
+ArchBot.
+
 Prudence et bots enfermés (16 décembre 2026) : mêmes bots de départ (copie d'une vraie population), même durée (30 min),
 une seule passe par version, donc des ordres de grandeur.
 

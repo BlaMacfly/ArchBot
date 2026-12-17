@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 
 /// Sous cette part de PV, un bot en combat pense à chaque tour, même loin des vrais joueurs.
 const DANGER_BELOW: f64 = 0.8;
+/// Explorations de suite sans proie au bout desquelles un bot cherche un terrain plus loin, même si des proches existent.
+const LOST_AFTER: u32 = 10;
 /// Entre deux remises à zéro automatiques.
 const RESET_EVERY: Duration = Duration::from_secs(60);
 /// Attente au plus avant de faire sortir un bot en combat ou mort quand la population visée baisse.
@@ -50,6 +52,8 @@ pub struct BotEntry {
     pub gear: Option<archbot::world::GearOffer>,
     /// Itinéraires par portail vers un terrain de son niveau (refaits avec les terrains de chasse).
     pub portal_routes: Vec<archbot::world::PortalRoute>,
+    /// Aucun terrain de son niveau à `MaxTravelUnits` à pied.
+    pub lost: bool,
     /// Quête de chasse proposée au moteur (refaite avec les terrains de chasse).
     pub quest_offer: Option<archbot::world::QuestOffer>,
     /// Quêtes prises, rendues et abandonnées déjà comptées.
@@ -88,6 +92,7 @@ pub struct Manager {
     tick: u64,
     /// Terrains de chasse du monde, calculés au premier tour (les monstres sont alors chargés).
     grounds: Option<grounds::Grounds>,
+    threats: Option<std::sync::Arc<grounds::Threats>>,
     /// Marchands qui vendent des potions, recensés au premier tour.
     merchants: Option<merchant::Merchants>,
     /// Réparateurs, recensés au premier tour.
@@ -120,6 +125,7 @@ impl Manager {
             metrics: Metrics::default(),
             tick: 0,
             grounds: None,
+            threats: None,
             merchants: None,
             repairers: None,
             gear_shops: None,
@@ -213,7 +219,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, ways_out_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), lost: false, quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, ways_out_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -407,12 +413,15 @@ impl Manager {
         let n = sids.len();
         let slices = n.div_ceil(self.cfg.bots_per_tick.max(1)).max(1) as u64;
         let my_slice = self.tick % slices;
-        let terrain = perception::MapTerrain { ctx: &world.ctx };
         if self.cfg.hunting_grounds && self.grounds.is_none() {
             let g = grounds::Grounds::build(&world.ctx, st);
             info!("[archbot] {} terrain(s) de chasse tirés des points d'apparition des monstres", g.list.len());
             self.grounds = Some(g);
+            let t = grounds::Threats::build(st);
+            info!("[archbot] {} segment(s) gardés par des monstres qui attaquent d'eux-mêmes", t.len());
+            self.threats = Some(std::sync::Arc::new(t));
         }
+        let terrain = perception::MapTerrain { ctx: &world.ctx, threats: self.threats.clone() };
         if self.cfg.shopping && self.merchants.is_none() {
             let m = merchant::Merchants::build(&world.ctx);
             info!("[archbot] {} marchand(s) de potions, dont {} vendent des munitions", m.list.len(), m.list.iter().filter(|x| !x.ammo.is_empty()).count());
@@ -471,10 +480,22 @@ impl Manager {
                     e.merchant = self.merchants.as_ref().and_then(|m| m.for_player(&world.ctx, pl, self.cfg.max_travel_units));
                     e.repairer = self.repairers.as_ref().and_then(|r| r.nearest(perception::to_pos(pl.ch.pos()), self.cfg.max_travel_units));
                     e.gear = self.gear_shops.as_ref().and_then(|g| g.for_player(&world.ctx, pl, self.cfg.max_travel_units));
-                    e.portal_routes = match (&self.portals, &self.grounds) {
-                        (Some(n), Some(g)) => n.routes(&world.ctx, g, pl.ch.level, below, above, pl.factors.ftype[0] as i64, perception::to_pos(pl.ch.pos())),
+                    let here = perception::to_pos(pl.ch.pos());
+                    let far = self.cfg.max_travel_units * archbot::world::FAR_TRAVEL;
+                    let routes = |wide: Option<f64>| match (&self.portals, &self.grounds) {
+                        (Some(n), Some(g)) => n.routes(&world.ctx, g, pl.ch.level, below, above, pl.factors.ftype[0] as i64, here, pl.ch.money, wide),
                         _ => Vec::new(),
                     };
+                    e.portal_routes = routes(None);
+                    // Rien à sa mesure par ici, ou rien de ce qui est proposé ne l'a mené à une proie : plus loin.
+                    e.lost = e.grounds.is_empty();
+                    let nothing = e.lost && e.portal_routes.is_empty();
+                    if nothing || e.portal_routes.is_empty() && e.brain.dry() >= LOST_AFTER {
+                        if let Some(g) = self.grounds.as_ref().filter(|_| nothing) {
+                            e.grounds = g.for_level(pl.ch.level, below, above, here, far);
+                        }
+                        e.portal_routes = routes(Some(far));
+                    }
                     e.quest_offer = self.quests.as_ref().and_then(|b| b.offer(&world.ctx, pl, self.cfg.max_travel_units, above));
                     e.grounds_for = Some((pl.ch.level, now));
                 }

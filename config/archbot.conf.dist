@@ -173,7 +173,8 @@ ArchBot.HuntingGrounds = 1
 
 #    ArchBot.MaxTravelUnits
 #        Distance au plus, en unités, d'un terrain de chasse choisi (0 à
-#        1000000).
+#        1000000). Si rien ne convient à cette distance, le bot cherche
+#        jusqu'à quatre fois plus loin.
 #        Défaut : 50000
 
 ArchBot.MaxTravelUnits = 50000

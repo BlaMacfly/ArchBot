@@ -1,5 +1,21 @@
 # Journal des versions
 
+## Non publié — 2026-12-16 (bots sans terrain de chasse)
+
+- **Recherche élargie** : un bot à qui aucun terrain de son niveau ne convenait errait sans combattre. Il cherche
+  maintenant jusqu'à quatre fois `ArchBot.MaxTravelUnits`, un premier portail à 60 000 unités au plus et six portails à
+  la suite, en passant au besoin par une zone de combat entre joueurs. Les DragonScion de bas niveau quittent ainsi leur
+  continent, où rien n'est à chasser pour eux, par des portails gratuits.
+- **Longs trajets** : au-delà de 8000 unités, le chemin entier est calculé au départ et contourne le relief ; avant, le
+  bot allait au plus droit et s'arrêtait contre une montagne. Il fait aussi un détour pour ne pas traverser les endroits
+  où se promènent des monstres agressifs trop forts pour le bot, quand un autre chemin existe.
+- **Terrain sans chemin** : un terrain à plus de 24 000 unités, vers lequel aucun chemin n'est trouvé, est écarté tout de
+  suite avec ses voisins ; avant, le bot partait tout droit et s'arrêtait en route.
+- **Groupes de bots** : un groupe dont le chef n'a aucun terrain à pied se sépare (son chef ne prend pas de portail).
+- Un itinéraire par portail que le bot ne peut pas payer n'est plus proposé.
+- Tests : 119 tests ArchBot (`long_trajet_autour_d_un_grand_obstacle`, `long_trajet_contourne_les_monstres_trop_forts`,
+  `long_voyage_autour_du_relief`, `terrain_lointain_sans_chemin_ecarte`).
+
 ## Non publié — 2026-12-16 (prudence et bots enfermés)
 
 - **Un bot retient ses morts** (`ArchBot.LearnFromDeaths`, 1 par défaut) : il évite l'endroit (15 minutes, puis le

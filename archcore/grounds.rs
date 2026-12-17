@@ -8,9 +8,10 @@
 //! sur un sol praticable hors région sûre. Les invocations et les créatures qu'on ne peut pas attaquer ne comptent pas.
 
 use super::perception::to_pos;
+use crate::world::map::SEGMENT_SIZE;
 use crate::world::{WorldCtx, WorldState};
 use archbot::world::Pos;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Côté d'une case, en unités (le rayon d'exploration par défaut).
 pub const CELL: f64 = 3000.0;
@@ -103,12 +104,87 @@ impl Grounds {
     }
 }
 
+/// Monstre qui attaque de lui-même : son niveau, et les niveaux de cible qu'il attaque (compris).
+type Threat = (i32, i32, i32);
+
+/// Cellules de la carte que gardent des monstres qui attaquent d'eux-mêmes : un long trajet les contourne.
+#[derive(Clone, Debug, Default)]
+pub struct Threats {
+    cells: HashMap<(i64, i64), Vec<Threat>>,
+}
+
+impl Threats {
+    /// Autour de chaque point d'apparition (centre, rayon où ses monstres se promènent et attaquent, monstre). Un rond, et
+    /// non le carré exact de leurs promenades : ses coins, rarement visités, boucheraient les passages entre deux groupes.
+    pub fn from_spawns(spawns: impl IntoIterator<Item = (Pos, f64, Threat)>) -> Self {
+        let mut cells: HashMap<(i64, i64), Vec<Threat>> = HashMap::new();
+        for (p, reach, (level, lo, hi)) in spawns {
+            let cells_out = reach / SEGMENT_SIZE;
+            let k = cells_out.ceil() as i64;
+            let (cx, cz) = Self::key(p.x as f64, p.z as f64);
+            for dx in -k..=k {
+                for dz in -k..=k {
+                    if (dx as f64).hypot(dz as f64) > cells_out {
+                        continue;
+                    }
+                    let v = cells.entry((cx + dx, cz + dz)).or_default();
+                    match v.iter_mut().find(|t| (t.1, t.2) == (lo, hi)) {
+                        Some(t) => t.0 = t.0.max(level),
+                        None => v.push((level, lo, hi)),
+                    }
+                }
+            }
+        }
+        Threats { cells }
+    }
+
+    pub fn build(st: &WorldState) -> Self {
+        // Un point d'apparition compte une fois, quel que soit le nombre de ses monstres.
+        let mut seen = HashSet::new();
+        Self::from_spawns(st.monsters.monsters.iter().filter(|m| m.owner.is_none() && m.spawn_id != 0 && seen.insert(m.spawn_id)).filter_map(|m| {
+            let a = st.monsters.ai_of(m.cid)?.preemptive.as_ref()?;
+            let (mut lo, mut hi) = (i32::MIN, i32::MAX);
+            for &(level, above) in &a.forbidden_levels {
+                if above {
+                    hi = hi.min(level - 1);
+                } else {
+                    lo = lo.max(level + 1);
+                }
+            }
+            Some((to_pos(m.zone), m.roam.max(0.0) + a.range, (m.level as i32, lo, hi)))
+        }))
+    }
+
+    fn key(x: f64, z: f64) -> (i64, i64) {
+        ((x / SEGMENT_SIZE).floor() as i64, (z / SEGMENT_SIZE).floor() as i64)
+    }
+
+    /// Un monstre de plus de `level + above` garde (x, z) et attaque un personnage de niveau `level`.
+    pub fn at(&self, x: f64, z: f64, level: i32, above: i32) -> bool {
+        self.cells.get(&Self::key(x, z)).is_some_and(|v| v.iter().any(|&(l, lo, hi)| l > level + above && (lo..=hi).contains(&level)))
+    }
+
+    pub fn len(&self) -> usize {
+        self.cells.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn spawns(cx: f32, cz: f32, levels: &[i32]) -> Vec<(Pos, i32)> {
         levels.iter().enumerate().map(|(i, l)| (Pos::new(cx + 100.0 * i as f32, 0.0, cz + 50.0 * (i % 3) as f32), *l)).collect()
+    }
+
+    #[test]
+    fn endroits_gardes() {
+        // Niveau 30, portée 800, n'attaque pas les niveaux 60 et plus.
+        let t = Threats::from_spawns([(Pos::new(10_000.0, 0.0, 10_000.0), 800.0, (30, i32::MIN, 59))]);
+        assert!(t.at(10_900.0, 10_000.0, 6, 2));
+        assert!(!t.at(12_000.0, 10_000.0, 6, 2), "hors de portée");
+        assert!(!t.at(10_000.0, 10_000.0, 28, 2), "à sa mesure");
+        assert!(!t.at(10_000.0, 10_000.0, 60, -50), "niveau qu'il n'attaque pas");
     }
 
     #[test]

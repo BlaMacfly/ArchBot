@@ -137,8 +137,22 @@ chaque minute, il propose au moteur (`Perception::hunting_grounds`) les douze te
 plus forts que de proies ; le point proposé est un point d'apparition sur sol praticable, hors région sûre. Après
 trois explorations de suite sans proie de sa fenêtre (village sûr, bot qui a monté de niveau), le cerveau part vers
 le premier terrain au-delà de son rayon d'exploration, par étapes de 8000 unités au plus (chacune planifiée par
-l'A\*) ; à l'arrivée, le terrain devient son centre de chasse. Trois étapes sans chemin ou bloquées : le terrain est
+l'A\*) ; à l'arrivée, le terrain devient son centre de chasse. Au-delà de 8000 unités, le trajet entier est cherché au
+départ (`pathfinding::route` : A\* à heuristique pondérée, 60 000 nœuds au plus) et suivi par étapes de 15 cases, pour
+contourner le relief. Une case où se promènent ou frappent des monstres agressifs trop forts pour le bot
+(`Terrain::threatened`, recensés par `grounds::Threats` : rayon de promenade plus portée d'attaque autour de leur point
+d'apparition) coûte `THREAT_COST` fois plus cher : le trajet fait un détour quand il en existe un, et passe quand même
+s'il n'y a pas d'autre chemin. Sans trajet trouvé, un terrain à plus de 24 000 unités (`BLIND_TRAVEL`) est écarté tout
+de suite avec ses voisins à 12 000 unités ; plus près, le bot avance au plus droit.
+Trois étapes sans chemin ou bloquées : le terrain est
 écarté dix minutes et le bot chasse là où il est. Chaque départ est écrit au journal et compté dans `/bot stats`.
+
+**Recherche élargie.** Quand aucun terrain ne convient à `MaxTravelUnits` ni par portail, ou au bout de dix explorations
+sans proie et sans itinéraire par portail, l'adaptateur cherche plus loin : terrains jusqu'à quatre fois `MaxTravelUnits`
+(`FAR_TRAVEL`), premier portail à 60 000 unités au plus, six trajets au plus (`MAX_PORTAL_HOPS`), en passant au besoin par
+une zone de combat entre joueurs, jamais choisie comme arrivée. C'est la sortie du continent des DragonScion (aucun
+monstre attaquable des niveaux 2 à 17) : village de départ, Stol, arène de guilde, puis une grande ville, sans rien
+payer. Un groupe de bots dont le chef n'a aucun terrain à pied se sépare, puisque son chef ne prend pas de portail.
 
 **Soutien** (`ArchBot.HealAllies`, `ArchBot.Buffs`, `src/combat/support.rs`). L'adaptateur décrit chaque compétence
 apprise : soin (`point.hp`, `percent.hp`), « sur un ami » (dizaines du champ `target`), de groupe (zone 303, rayon
@@ -161,9 +175,9 @@ ils tombent des monstres (groupe 18) et le bot ne les revend jamais.
 
 **Portails** (`ArchBot.Portals`, `archcore/portals.rs`). L'adaptateur recense au premier tour les trajets du client :
 depuis chaque objet portail d'un point, vers les points de ses groupes visés qui ont une arrivée ; points des
-châteaux, de retour seul et des zones de combat entre joueurs écartés. Avec les terrains de chasse (à chaque niveau et
+châteaux, de retour seul et (sauf recherche élargie) des zones de combat entre joueurs écartés. Avec les terrains de chasse (à chaque niveau et
 chaque minute), il propose à chaque bot autonome jusqu'à trois itinéraires (`Perception::portal_routes`) : un premier
-portail à 20 000 unités au plus, puis jusqu'à deux trajets de plus (`PortalRoute::then`, `MAX_PORTAL_HOPS` = 3), chaque
+portail à 20 000 unités au plus, puis jusqu'à deux trajets de plus (`PortalRoute::then`), chaque
 portail suivant à 8000 unités au plus de l'arrivée précédente (les enchaînements sont calculés une fois au
 recensement) ; tous admettent sa race aux deux bouts, la dernière arrivée est à plus de 10 000 unités du bot, et le
 terrain est celui de son niveau le plus proche de cette arrivée (20 000 au plus), un itinéraire par terrain. Les

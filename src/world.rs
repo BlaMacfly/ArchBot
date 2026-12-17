@@ -64,6 +64,11 @@ pub trait Terrain {
     fn is_safe(&self, _x: f64, _z: f64) -> bool {
         false
     }
+    /// Un monstre qui attaque de lui-même un personnage de niveau `level`, et qui le dépasse de plus de `above` niveaux,
+    /// garde l'endroit (x, z).
+    fn threatened(&self, _x: f64, _z: f64, _level: i32, _above: i32) -> bool {
+        false
+    }
     /// Côté d'une cellule de la grille, en unités.
     fn cell_size(&self) -> f64 {
         400.0
@@ -457,8 +462,13 @@ pub struct QuestOffer {
     pub giver: Pos,
 }
 
-/// Trajets en portail d'un itinéraire, au plus.
-pub const MAX_PORTAL_HOPS: usize = 3;
+/// Trajets en portail d'un itinéraire, au plus (recherche élargie comprise).
+pub const MAX_PORTAL_HOPS: usize = 6;
+
+/// Recherche élargie : quand rien ne convient à `ArchBot.MaxTravelUnits`, l'hôte propose des terrains de chasse jusqu'à
+/// autant de fois cette distance (200 000 unités par défaut : sept minutes de marche, ce qui sépare les grandes villes
+/// des zones de bas niveau).
+pub const FAR_TRAVEL: f64 = 4.0;
 
 /// Un trajet en portail : l'aborder en `depart`, arriver autour de `landing`, pour `fee` pièces sans la taxe. `id` :
 /// le trajet pour l'hôte.
@@ -711,7 +721,7 @@ mod tests {
         assert_eq!((n.id, n.fee, n.hops().len(), n.ground), (2, 40, 1, ground));
         assert!(n.next_leg().is_none());
         assert!(PortalRoute::chain(&[], ground).is_none());
-        assert!(PortalRoute::chain(&[a, b, a, b], ground).is_none(), "trop de trajets");
+        assert!(PortalRoute::chain(&[a; MAX_PORTAL_HOPS + 1], ground).is_none() && PortalRoute::chain(&[a; MAX_PORTAL_HOPS], ground).is_some(), "trop de trajets");
         // Un itinéraire d'un seul trajet, écrit à la main, garde son prix.
         let seul = PortalRoute { id: 3, fee: 70, ..Default::default() };
         assert_eq!(seul.hops()[0].fee, 70);

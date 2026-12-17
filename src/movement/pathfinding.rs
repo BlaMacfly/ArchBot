@@ -150,6 +150,50 @@ pub fn way_out(terrain: &dyn Terrain, from: Pos) -> Option<Pos> {
 /// `None` si la destination est bloquée ou hors de portée de `max_nodes` nœuds. Un trajet en ligne droite
 /// dégagé rend `[to]` directement.
 pub fn find_path(terrain: &dyn Terrain, from: Pos, to: Pos, max_nodes: usize) -> Option<Vec<Pos>> {
+    search(terrain, from, to, max_nodes, 1, None)
+}
+
+/// Nœuds explorés au plus pour un long trajet (une recherche par voyage).
+pub const ROUTE_MAX_NODES: usize = 60_000;
+/// Cellules entre deux étapes d'un long trajet.
+const ROUTE_STEP: usize = 15;
+/// Une cellule gardée par des monstres trop forts compte comme autant de cellules.
+const THREAT_COST: i64 = 6;
+
+/// Long trajet (des dizaines de milliers d'unités) : étapes espacées de `ROUTE_STEP` cellules au plus, la dernière étant
+/// `to`, chacune joignable depuis la précédente par `plan`. Il contourne aussi, quand c'est possible, les endroits gardés
+/// par des monstres trop forts pour un bot de niveau `level` (`Terrain::threatened`), et la ligne droite d'une étape à
+/// l'autre n'y passe pas. L'heuristique est pondérée : le chemin peut être un peu plus long que le meilleur, mais il coûte
+/// bien moins de nœuds.
+pub fn route(terrain: &dyn Terrain, from: Pos, to: Pos, level: i32, above: i32) -> Option<Vec<Pos>> {
+    let path = search(terrain, from, to, ROUTE_MAX_NODES, 2, Some((level, above)))?;
+    let cell = terrain.cell_size();
+    let threatened = |c: Cell| {
+        let p = center(cell, c, 0.0);
+        terrain.threatened(p.x as f64, p.z as f64, level, above)
+    };
+    // Cellules gardées sur le chemin, du départ à chaque point : une étape n'en traverse pas plus que lui.
+    let mut sum = 0;
+    let guarded: Vec<usize> = path.iter().map(|p| { sum += threatened(cell_of(cell, *p)) as usize; sum }).collect();
+    let mut out = Vec::new();
+    let (mut anchor, mut i, mut before) = (from, 0, 0);
+    while i < path.len() {
+        let last = (i + ROUTE_STEP - 1).min(path.len() - 1);
+        let far = (i + 1..=last)
+            .rev()
+            .find(|&j| {
+                let cells = cells_on_segment(cell, anchor, path[j]);
+                cells.iter().all(|c| !blocked(terrain, cell, *c)) && cells.iter().skip(1).filter(|c| threatened(**c)).count() <= guarded[j] - before
+            })
+            .unwrap_or(i);
+        out.push(path[far]);
+        (anchor, before, i) = (path[far], guarded[far], far + 1);
+    }
+    Some(out)
+}
+
+/// `wary` : (niveau, niveaux au-dessus) du bot qui évite les endroits gardés ; `None` : il n'en tient pas compte.
+fn search(terrain: &dyn Terrain, from: Pos, to: Pos, max_nodes: usize, weight: i64, wary: Option<(i32, i32)>) -> Option<Vec<Pos>> {
     if !from.is_finite() || !to.is_finite() {
         return None;
     }
@@ -157,7 +201,13 @@ pub fn find_path(terrain: &dyn Terrain, from: Pos, to: Pos, max_nodes: usize) ->
     if terrain.is_blocked(to.x as f64, to.z as f64) {
         return None;
     }
-    if line_clear(terrain, from, to) {
+    let threatened = |c: Cell| {
+        wary.is_some_and(|(level, above)| {
+            let p = center(cell, c, 0.0);
+            terrain.threatened(p.x as f64, p.z as f64, level, above)
+        })
+    };
+    if line_clear(terrain, from, to) && (wary.is_none() || !cells_on_segment(cell, from, to).into_iter().any(threatened)) {
         return Some(vec![to]);
     }
     let (start, goal) = (cell_of(cell, from), cell_of(cell, to));
@@ -169,7 +219,7 @@ pub fn find_path(terrain: &dyn Terrain, from: Pos, to: Pos, max_nodes: usize) ->
     let mut g: HashMap<Cell, i64> = HashMap::new();
     let mut seq = 0u64;
     g.insert(start, 0);
-    open.push(Reverse((heuristic(start, goal), seq, start)));
+    open.push(Reverse((heuristic(start, goal) * weight, seq, start)));
     let mut expanded = 0usize;
     while let Some(Reverse((_, _, cur))) = open.pop() {
         if cur == goal {
@@ -208,12 +258,12 @@ pub fn find_path(terrain: &dyn Terrain, from: Pos, to: Pos, max_nodes: usize) ->
             if diagonal && (blocked(terrain, cell, (cur.0 + dx, cur.1)) || blocked(terrain, cell, (cur.0, cur.1 + dz))) {
                 continue;
             }
-            let ng = gc + if diagonal { 14 } else { 10 };
+            let ng = gc + if diagonal { 14 } else { 10 } * if threatened(next) { THREAT_COST } else { 1 };
             if g.get(&next).is_none_or(|&old| ng < old) {
                 g.insert(next, ng);
                 came.insert(next, cur);
                 seq += 1;
-                open.push(Reverse((ng + heuristic(next, goal), seq, next)));
+                open.push(Reverse((ng + heuristic(next, goal) * weight, seq, next)));
             }
         }
     }
@@ -254,6 +304,58 @@ pub mod tests {
     use std::collections::HashSet;
 
     #[test]
+    fn long_trajet_autour_d_un_grand_obstacle() {
+        // Un mur de 121 cellules en travers : une étape en ligne droite s'y cogne, la recherche courte n'en fait pas le tour.
+        let mut t = GridTerrain::new(400.0);
+        t.wall_x(20, -60, 60);
+        let (from, to) = (Pos::new(200.0, 0.0, 200.0), Pos::new(40_200.0, 0.0, 200.0));
+        assert!(find_path(&t, from, to, DEFAULT_MAX_NODES).is_none());
+        let r = route(&t, from, to, 5, 2).expect("trajet");
+        assert_eq!(*r.last().unwrap(), to);
+        assert!(r.len() > 5, "{r:?}");
+        let mut at = from;
+        for p in r {
+            assert!(plan(&t, at, p, DEFAULT_MAX_NODES).is_some(), "{at:?} → {p:?}");
+            at = p;
+        }
+    }
+
+    #[test]
+    fn long_trajet_contourne_les_monstres_trop_forts() {
+        let mut t = GridTerrain::new(400.0);
+        // Une meute garde 13 × 13 cellules au milieu de la ligne droite.
+        for x in 40..=52 {
+            for z in -6..=6 {
+                t.guarded.insert((x, z));
+            }
+        }
+        let (from, to) = (Pos::new(200.0, 0.0, 200.0), Pos::new(40_200.0, 0.0, 200.0));
+        let crossed = |r: &[Pos]| {
+            let mut at = from;
+            let mut n = 0;
+            for p in r {
+                n += cells_on_segment(400.0, at, *p).iter().filter(|c| t.guarded.contains(c)).count();
+                at = *p;
+            }
+            n
+        };
+        let r = route(&t, from, to, 5, 2).expect("trajet");
+        assert_eq!(*r.last().unwrap(), to);
+        assert_eq!(crossed(&r), 0, "{r:?}");
+        // Aucun autre passage : il traverse plutôt que de renoncer.
+        for z in -60i64..=60 {
+            for x in 40..=52 {
+                if z.abs() > 6 {
+                    t.blocked.insert((x, z));
+                }
+            }
+        }
+        t.wall_x(39, 7, 400);
+        t.wall_x(39, -400, -7);
+        assert!(route(&t, from, to, 5, 2).is_some());
+    }
+
+    #[test]
     fn sortie_d_une_poche_ou_du_sol_bloque() {
         // Poche de 3 × 3 cellules entourée d'un mur d'une cellule.
         let mut t = GridTerrain::new(100.0);
@@ -278,12 +380,13 @@ pub mod tests {
     /// Terrain de test : cellules bloquées (indices de cellule), hauteur constante.
     pub struct GridTerrain {
         pub blocked: HashSet<Cell>,
+        pub guarded: HashSet<Cell>,
         pub cell: f64,
     }
 
     impl GridTerrain {
         pub fn new(cell: f64) -> Self {
-            GridTerrain { blocked: HashSet::new(), cell }
+            GridTerrain { blocked: HashSet::new(), guarded: HashSet::new(), cell }
         }
         /// Mur vertical en x = `cx` cellules, de `z0` à `z1` (cellules).
         pub fn wall_x(&mut self, cx: i64, z0: i64, z1: i64) {
@@ -296,6 +399,9 @@ pub mod tests {
     impl Terrain for GridTerrain {
         fn is_blocked(&self, x: f64, z: f64) -> bool {
             self.blocked.contains(&((x / self.cell).floor() as i64, (z / self.cell).floor() as i64))
+        }
+        fn threatened(&self, x: f64, z: f64, _level: i32, _above: i32) -> bool {
+            self.guarded.contains(&((x / self.cell).floor() as i64, (z / self.cell).floor() as i64))
         }
         fn cell_size(&self) -> f64 {
             self.cell

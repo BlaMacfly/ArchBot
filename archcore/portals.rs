@@ -3,7 +3,8 @@
 //!
 //! Les trajets sont ceux du client (AgpmEventTeleport, `portal.rs`) : depuis l'objet portail d'un point, vers les
 //! points de ses groupes visés qui ont une arrivée. Sont écartés les points des châteaux (`SpecialType` 2 à 4), de
-//! retour seul (1) et des zones de combat entre joueurs (`RegionType` 1). Le passage rejoue les paquets du client :
+//! retour seul (1) et, sauf en transit quand rien d'autre ne mène à un terrain, des zones de combat entre joueurs
+//! (`RegionType` 1). Le passage rejoue les paquets du client :
 //! demande au portail (op 4), puis trajet vers le point (op 0, nom en CP949) ; portée, race, combat, prix et taxe
 //! restent ceux du serveur.
 
@@ -27,6 +28,11 @@ const LANDING_RADIUS: f64 = 20_000.0;
 const MIN_JUMP: f64 = 10_000.0;
 /// Itinéraires proposés au plus.
 const PROPOSED: usize = 3;
+/// Trajets à la suite au plus, en recherche ordinaire.
+const HOPS: usize = 3;
+/// Recherche élargie (aucun terrain autrement) : marche jusqu'au portail au plus ; jusqu'à `MAX_PORTAL_HOPS` trajets, en passant au besoin par une zone de combat entre joueurs (l'arène de guilde est la seule
+/// sortie du continent des DragonScion).
+const WIDE_WALK: f64 = 60_000.0;
 /// Entre deux trajets, le portail suivant est à cette distance à pied de l'arrivée au plus.
 const HOP_WALK: f64 = 8_000.0;
 /// Chaque trajet de plus compte comme cette marche (à longueur égale, le moins de portails).
@@ -41,6 +47,9 @@ pub struct Edge {
     pub depart: Pos,
     pub landing: Pos,
     pub fee: u64,
+    /// Le départ ou l'arrivée est une zone de combat entre joueurs, et l'arrivée en est une.
+    pub pvp: bool,
+    pub pvp_landing: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -51,7 +60,7 @@ pub struct PortalNet {
 }
 
 fn usable(p: &Point) -> bool {
-    p.special_type == 0 && p.region_type != REGION_PVP
+    p.special_type == 0
 }
 
 impl PortalNet {
@@ -64,7 +73,8 @@ impl PortalNet {
             for dst in net.destinations(src) {
                 let Some(at) = dst.at.filter(|_| usable(dst)) else { continue };
                 let Some(to) = net.order.iter().find(|n| net.points.get(*n).is_some_and(|p| p.id == dst.id)) else { continue };
-                edges.push(Edge { from: portal.point.clone(), to: to.clone(), to_id: dst.id as u32, depart, landing: to_pos(at), fee: net.fee(&portal.point, to) as u64 });
+                let pvp_landing = dst.region_type == REGION_PVP;
+                edges.push(Edge { pvp: pvp_landing || src.region_type == REGION_PVP, pvp_landing, from: portal.point.clone(), to: to.clone(), to_id: dst.id as u32, depart, landing: to_pos(at), fee: net.fee(&portal.point, to) as u64 });
             }
         }
         let next = edges
@@ -82,21 +92,27 @@ impl PortalNet {
     /// Itinéraires d'un bot (niveau, race, position) vers un terrain de chasse de son niveau : un premier portail à
     /// `WALK_TO_PORTAL` au plus, jusqu'à `MAX_PORTAL_HOPS` trajets (chaque portail suivant à `HOP_WALK` de l'arrivée
     /// précédente), une dernière arrivée lointaine, le terrain le plus proche de l'arrivée ; du moins long au plus
-    /// long, un par terrain.
-    pub fn routes(&self, ctx: &WorldCtx, grounds: &Grounds, level: i32, below: i32, above: i32, race: i64, from: Pos) -> Vec<PortalRoute> {
+    /// long, un par terrain. `wide` : la recherche élargie, et la
+    /// distance du terrain à l'arrivée au plus ; `money` : la bourse du bot (30 % de marge pour la taxe).
+    #[allow(clippy::too_many_arguments)]
+    pub fn routes(&self, ctx: &WorldCtx, grounds: &Grounds, level: i32, below: i32, above: i32, race: i64, from: Pos, money: u64, wide: Option<f64>) -> Vec<PortalRoute> {
+        let (max_walk, max_landing, max_hops) = match wide {
+            Some(landing) => (WIDE_WALK, landing, MAX_PORTAL_HOPS),
+            None => (WALK_TO_PORTAL, LANDING_RADIUS, HOPS),
+        };
         let admits = |name: &str| ctx.portals.points.get(name).is_some_and(|p| p.admits(race));
-        let ok = |e: &Edge| admits(&e.from) && admits(&e.to);
+        let ok = |e: &Edge| (wide.is_some() || !e.pvp) && admits(&e.from) && admits(&e.to);
         // Plus courts chemins (marche + pénalité par trajet), couche par couche : chaque trajet n'est gardé qu'à son
         // meilleur coût, avec les trajets qui y mènent.
         let mut best: HashMap<usize, (f64, Vec<usize>)> = HashMap::new();
         let mut layer: Vec<(usize, f64, Vec<usize>)> = Vec::new();
         for (i, e) in self.edges.iter().enumerate() {
             let walk = e.depart.dist2d(from);
-            if walk <= WALK_TO_PORTAL && ok(e) {
+            if walk <= max_walk && ok(e) {
                 layer.push((i, walk, vec![i]));
             }
         }
-        for depth in 1..=MAX_PORTAL_HOPS {
+        for depth in 1..=max_hops {
             let mut kept = Vec::new();
             for (i, cost, path) in layer {
                 if best.get(&i).is_some_and(|(c, _)| *c <= cost) {
@@ -105,7 +121,7 @@ impl PortalNet {
                 best.insert(i, (cost, path.clone()));
                 kept.push((i, cost, path));
             }
-            if depth == MAX_PORTAL_HOPS {
+            if depth == max_hops {
                 break;
             }
             layer = Vec::new();
@@ -125,13 +141,13 @@ impl PortalNet {
         let mut out: Vec<(f64, PortalRoute)> = Vec::new();
         for (i, (cost, path)) in &best {
             let e = &self.edges[*i];
-            if e.landing.dist2d(from) <= MIN_JUMP {
+            if e.pvp_landing || e.landing.dist2d(from) <= MIN_JUMP {
                 continue;
             }
-            let ground = *near_landing.entry(e.to_id).or_insert_with(|| grounds.for_level(level, below, above, e.landing, LANDING_RADIUS).first().copied());
+            let ground = *near_landing.entry(e.to_id).or_insert_with(|| grounds.for_level(level, below, above, e.landing, max_landing).first().copied());
             let Some(ground) = ground else { continue };
             let hops: Vec<PortalHop> = path.iter().map(|&k| &self.edges[k]).map(|h| PortalHop { id: h.to_id, depart: h.depart, landing: h.landing, fee: h.fee }).collect();
-            if let Some(r) = PortalRoute::chain(&hops, ground) {
+            if let Some(r) = PortalRoute::chain(&hops, ground).filter(|r| money >= r.fee + r.fee * 3 / 10) {
                 out.push((cost + e.landing.dist2d(ground), r));
             }
         }

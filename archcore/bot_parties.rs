@@ -154,14 +154,16 @@ pub fn update(ctx: &WorldCtx, st: &mut WorldState, m: &mut Manager, now: Instant
                 gone.push((f, r));
             }
         }
-        let ending = !leader_here || now >= pt.until || gone.len() >= pt.followers.len();
+        // Rien à chasser à pied pour le chef, et il ne prend pas de portail : chacun part de son côté.
+        let lost = m.bots.get(&pt.leader).is_some_and(|e| e.lost);
+        let ending = !leader_here || lost || now >= pt.until || gone.len() >= pt.followers.len();
         for (f, why) in &gone {
             info!("[archbot] {} quitte le groupe de {} ({why})", m.bots.get(f).map(|e| e.name.as_str()).unwrap_or("?"), pt.leader_name);
             release(m, st, *f, now, rest);
         }
         pt.followers.retain(|f| !gone.iter().any(|(g, _)| g == f));
         if ending {
-            info!("[archbot] groupe de {} dissous ({})", pt.leader_name, if !leader_here { "chef parti" } else if now >= pt.until { "durée écoulée" } else { "plus de compagnons" });
+            info!("[archbot] groupe de {} dissous ({})", pt.leader_name, if !leader_here { "chef parti" } else if lost { "aucun terrain de chasse à pied" } else if now >= pt.until { "durée écoulée" } else { "plus de compagnons" });
             for f in pt.followers.clone() {
                 release(m, st, f, now, rest);
             }
@@ -181,7 +183,7 @@ pub fn update(ctx: &WorldCtx, st: &mut WorldState, m: &mut Manager, now: Instant
         .filter(|s| !busy.contains(s) && !m.bot_parties.rest.contains_key(s))
         .filter_map(|s| {
             let e = m.bots.get(&s)?;
-            if e.brain.is_companion() || e.brain.busy() || e.session_end.is_some_and(|t| t <= now + SESSION_MARGIN) {
+            if e.lost || e.brain.is_companion() || e.brain.busy() || e.session_end.is_some_and(|t| t <= now + SESSION_MARGIN) {
                 return None;
             }
             let p = st.players.get(&s).filter(|p| p.in_game && !p.dead && now >= p.timers.combat_until)?;

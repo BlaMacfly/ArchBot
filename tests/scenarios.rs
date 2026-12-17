@@ -83,6 +83,46 @@ fn bot_enferme_sort_et_repart() {
     }
 }
 
+/// Test 2 quater — Long voyage : une chaîne de montagnes de 48 000 unités barre la route du seul terrain de chasse ; le bot
+/// en fait le tour sans la traverser et y chasse.
+#[test]
+fn long_voyage_autour_du_relief() {
+    let mut sim = Sim::new(warrior(5, Pos::new(200.0, 0.0, 200.0)));
+    sim.terrain.wall_x(20, -60, 60);
+    sim.terrain.wall_x(21, -60, 60);
+    let ground = Pos::new(30_200.0, 0.0, 200.0);
+    for i in 0..6u32 {
+        sim.mobs.push(Mob::new(0x5000_0500 + i, Pos::new(ground.x + 400.0 * i as f32, 0.0, ground.z), 4, 60, 2));
+    }
+    sim.scan_radius = Some(4000.0);
+    sim.hunting_grounds = vec![ground];
+    let mut brain = Brain::new(41);
+    sim.run(&mut brain, &cfg(), 600.0, 0.5);
+    assert!(brain.stats.kills >= 3, "{:?} ; en {:?} ; {:?}", brain.stats, sim.me.pos, sim.trace);
+    assert_eq!(sim.blocked_steps, 0);
+}
+
+/// Un terrain lointain sans aucun chemin (enclos) est écarté dès la recherche, avec ses voisins : le bot ne marche pas
+/// vers lui et part aussitôt vers le suivant.
+#[test]
+fn terrain_lointain_sans_chemin_ecarte() {
+    let mut sim = Sim::new(warrior(5, Pos::new(200.0, 0.0, 200.0)));
+    let (closed, next_to, open) = (Pos::new(30_200.0, 0.0, 200.0), Pos::new(32_200.0, 0.0, 200.0), Pos::new(-38_000.0, 0.0, 200.0));
+    sim.terrain.wall_x(70, -15, 15);
+    sim.terrain.wall_x(90, -15, 15);
+    sim.terrain.wall_z(-15, 70, 90);
+    sim.terrain.wall_z(15, 70, 90);
+    for i in 0..6u32 {
+        sim.mobs.push(Mob::new(0x5000_0500 + i, Pos::new(open.x - 400.0 * i as f32, 0.0, open.z), 4, 60, 2));
+    }
+    sim.scan_radius = Some(4000.0);
+    sim.hunting_grounds = vec![closed, next_to, open];
+    let mut brain = Brain::new(43);
+    sim.run(&mut brain, &cfg(), 300.0, 0.5);
+    assert!(brain.stats.kills >= 3, "{:?} ; en {:?}", brain.stats, sim.me.pos);
+    assert_eq!(brain.stats.relocations, 2, "un essai sans chemin, puis le bon terrain");
+}
+
 /// Test 3 — Combat : le bot détecte un monstre, s'en approche, l'attaque, le tue et ramasse le butin.
 #[test]
 fn combat_detecte_attaque_tue_et_ramasse() {

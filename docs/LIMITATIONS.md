@@ -57,13 +57,17 @@
   personnage ne possède Provoke dans les données), et un groupe sans tank combat comme avant. Un groupe dure
   `BotPartyMinutes` et un membre le quitte s'il n'a plus de potions ou de place dans son sac, ou s'il perd le chef de
   vue (mort, téléportation).
-- **Village de départ des DragonScion** : un bot qui y commence n'y trouve que cinq monstres de niveau 1 isolés, aucun
-  terrain de chasse à pied et aucun portail ; il explore sans combattre (vu avec Krishaegu le 2026-12-13).
+- **Village de départ des DragonScion** : rien à chasser sur ce continent pour les niveaux 2 à 17. Le bot part par des
+  portails gratuits vers une grande ville, puis marche 80 000 à 170 000 unités : plusieurs minutes sans combattre. Il
+  arrive sans argent ni réserve de potions : il gagne peu et meurt plus que les autres.
+- **Longs trajets** : le chemin contourne le relief et, quand un détour existe, les monstres agressifs trop forts ; il
+  traverse leur zone s'il n'y a pas d'autre passage. Leur zone est estimée (un rond autour du point d'apparition) : un
+  bot de bas niveau peut encore être attaqué en route.
 - **Compétences de zone, invocations, états spéciaux** : lancées comme des compétences offensives
   ordinaires, sans tactique propre.
 - **Terrains de chasse** : tirés des seuls points d'apparition (cases de 3000 unités, blocs de 3 × 3) ; le voyage se
-  fait à pied, par étapes de 8000 unités, ou par trois portails au plus (le portail suivant à 8000 unités au plus de
-  l'arrivée précédente ; pas de châteaux, de zones de combat entre joueurs ni de points de retour seul, pas de
+  fait à pied, par étapes de 8000 unités, ou par trois portails au plus (six en recherche élargie ; le portail suivant à 8000 unités au plus de
+  l'arrivée précédente ; pas de châteaux, de zones de combat entre joueurs (sauf en passant, en recherche élargie) ni de points de retour seul, pas de
   parchemins de retour) : un terrain derrière une mer, dans un donjon ou derrière un passage que la carte des segments
   ne connaît pas, sans portail qui y mène, est essayé puis écarté dix minutes. L'itinéraire est le moins long à pied
   (2000 unités comptées par trajet de plus), sans tenir compte du prix tant que tout l'itinéraire est payable avec 30 %

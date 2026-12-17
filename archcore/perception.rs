@@ -11,6 +11,8 @@ use std::time::Instant;
 /// Terrain du serveur : carte des segments (sol infranchissable, hauteur) et régions sûres.
 pub struct MapTerrain<'a> {
     pub ctx: &'a WorldCtx,
+    /// Endroits gardés par des monstres qui attaquent d'eux-mêmes (aucun sans `ArchBot.HuntingGrounds`).
+    pub threats: Option<std::sync::Arc<super::grounds::Threats>>,
 }
 
 impl Terrain for MapTerrain<'_> {
@@ -22,6 +24,9 @@ impl Terrain for MapTerrain<'_> {
     }
     fn is_safe(&self, x: f64, z: f64) -> bool {
         self.ctx.map.region(x, z).is_some_and(|r| self.ctx.regions.is_safe(r))
+    }
+    fn threatened(&self, x: f64, z: f64, level: i32, above: i32) -> bool {
+        self.threats.as_ref().is_some_and(|t| t.at(x, z, level, above))
     }
     fn cell_size(&self) -> f64 {
         crate::world::map::SEGMENT_SIZE

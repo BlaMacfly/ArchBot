@@ -31,8 +31,8 @@ signalée ; tout est écrit dans le journal du serveur. Chaque clé est lue par 
 | `ArchBot.ExploreRadius` | 3000 | 0–50000 | Rayon d'exploration autour du point d'ancrage (élargi jusqu'à ×6 tant qu'aucune proie n'est trouvée, recentré sur le terrain de chasse ensuite) |
 | `ArchBot.PickupRadius` | 1500 | 100–2000 | Distance de ramassage |
 | `ArchBot.HuntingGrounds` | 1 | 0, 1 | Sans proie à sa mesure (trois explorations de suite), un bot autonome part à pied vers un terrain de chasse de son niveau (six monstres de sa fenêtre au moins) ; un terrain inaccessible est écarté dix minutes |
-| `ArchBot.MaxTravelUnits` | 50000 | 0–1000000 | Distance au plus d'un terrain de chasse ou d'un marchand choisi (par un portail : marche jusqu'au portail plus de l'arrivée au terrain) |
-| `ArchBot.Portals` | 1 | 0, 1 | Vers un terrain de chasse, un bot autonome prend un à trois portails à la suite (prix payés) si aucun terrain n'est joignable à pied ou si la marche serait 1,5 fois plus longue |
+| `ArchBot.MaxTravelUnits` | 50000 | 0–1000000 | Distance au plus d'un terrain de chasse ou d'un marchand choisi (par un portail : marche jusqu'au portail plus de l'arrivée au terrain) ; un terrain jusqu'à quatre fois plus loin n'est pris que si rien ne convient plus près |
+| `ArchBot.Portals` | 1 | 0, 1 | Vers un terrain de chasse, un bot autonome prend un à trois portails à la suite (six si rien ne convient autrement ; prix payés) si aucun terrain n'est joignable à pied ou si la marche serait 1,5 fois plus longue |
 | `ArchBot.Shopping` | 1 | 0, 1 | Un bot autonome à court de potions, ou au sac presque plein, va chez le marchand : vente du butin sans usage, achat de potions |
 | `ArchBot.PotionStock` | 20 | 0–200 | Potions de vie visées après un passage (la moitié en mana pour un lanceur de sorts) ; retour au marchand au quart |
 | `ArchBot.AmmoStock` | 1000 | 0–20000 | Munitions (flèches, carreaux) visées après un passage chez le marchand pour un bot à l'arc ou à l'arbalète ; il y retourne au quart ou moins |
