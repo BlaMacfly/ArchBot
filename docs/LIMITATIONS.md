@@ -11,8 +11,9 @@
   nettement mieux (10 % au moins) que celles qu'il porte (deux au plus par passage, la moitié de sa bourse au plus, un passage tous les quarts
   d'heure) ; il n'achète pas de parchemins. La valeur d'une pièce (`archbot::gear`) vient de tout ce
   que l'exemplaire apporte (modèle, renforcement, pierres et runes serties, options), avec des poids choisis pour
-  ArchBot. Ne comptent pas : les options à déclenchement autres que l'esquive (critique, étourdissement, blessure, vol
-  de PV, régénération), les compétences des runes, la vitesse de déplacement, l'incantation et la relance, la portée,
+  ArchBot. Les options à déclenchement comptent à leur effet moyen, sans voir la défense des monstres ni les bonus
+  des autres pièces (des dégâts critiques en plus sans chance de critique sur la même pièce ne valent rien).
+  Ne comptent pas : les compétences des runes, la vitesse de déplacement, l'incantation et la relance, la portée,
   l'expérience, l'or et le butin en plus, la pénétration et les résistances aux éléments en pour cent. Les pour cent
   (PV, PM, dégâts) sont calculés sur le personnage sans équipement : un peu moins que leur effet réel. Le marchand ou le réparateur choisi est le plus proche à vol d'oiseau, à
   pied, sans portail. Un compagnon n'y va que si la boutique est à 3000 unités de son maître (en ville) et ne
@@ -101,7 +102,6 @@
 
 ## Fonctionnalités futures
 
-- Options à déclenchement dans la valeur de l'équipement.
 - Recettes au-dessus du niveau 5 de compétence ; parchemins de destination fixe (« Tullan Passport »…), absents des
   boutiques et du butin.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.

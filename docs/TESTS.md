@@ -301,6 +301,13 @@ continent humain ; pendant l'essai, deux d'entre eux gagnent deux combats chacun
 potions et restent fragiles : 6 des 7 morts sont les leurs. 0 erreur ; `sim bots` 18/18 ; 423 tests ArchCore, 119 tests
 ArchBot.
 
+Options à déclenchement (17 décembre 2026) : essai dirigé, Thaecy (arc, niveau 9) a dans son sac des Shadow Bracers
+aux options différentes des siennes (vitesse d'attaque +4 %). La version d'avant ne change rien ; la
+nouvelle lui fait porter celles qui ont 12 % de chance de changer un coup reçu en PV (+13,6). Un arc qui blesse (8 % de
+chance, 100 dégâts par seconde) n'est pas pris : le sien, avec Damage +12 et All Elemental Attacks +8, frappe plus fort.
+20 bots pendant 30 min dont 7 anciens de niveau 20 à 26 : 1398 victoires, 1 mort, aucune pièce échangée sans fin,
+0 erreur. `sim bots` 18/18 ; 423 tests ArchCore, 122 tests ArchBot.
+
 Fuites répétées (17 décembre 2026) : en monde simulé, un bot entre deux monstres trop durs et un faible part après trois
 fuites, sans mourir, et gagne 119 combats en 30 min ; le même sans `LearnFromDeaths` reste là et en gagne un. Sur le serveur, la règle ne s'est pas déclenchée en deux essais de
 30 min (20 bots chacun, l'un dans la zone la plus dure) : aucun bot n'y a fui trois fois au même endroit sans gagner

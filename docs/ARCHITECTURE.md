@@ -271,7 +271,11 @@ force 0,114 au tir, intelligence 0,41 en magie —, plus 8 PV par constitution, 
 de la dextérité) ; à valeur égale, le niveau d'objet départage. `gear::stats` compte ce que l'exemplaire apporte
 vraiment : renforcement et pierres d'esprit (`convert::effective`), options tirées, options de ses runes et options
 liées, appliqués par ArchCore lui-même (`with_equipment`, `OptionCatalog::apply`) au personnage sans équipement, si
-bien que la valeur d'une pièce ne dépend pas de ce qui est porté. Un achat demande un gain d'au moins
+bien que la valeur d'une pièce ne dépend pas de ce qui est porté. Les options à déclenchement (`gear::Procs`) comptent à
+leur effet moyen : critiques et blessures en dégâts par seconde (une blessure se renouvelle, elle ne s'empile pas),
+étourdissement et coup reçu changé en PV à un point par pour cent de coups évités, régénération au prix des PV et des PM.
+Pour une pièce qui n'est pas l'arme, la vitesse d'attaque et les critiques se pèsent sur le coup d'une arme ordinaire du
+niveau du porteur (`gear::ordinary_hit`, 1,8 point par niveau d'après la table d'objets). Un achat demande un gain d'au moins
 10 % de la valeur de ce que la pièce ôterait (`gear::worth_buying`) ; une pièce trouvée est portée au moindre gain. La
 même règle sert à porter le butin (`EquipUpgrades`) et à ne pas vendre une pièce
 meilleure. Pour chaque bot autonome, refait chaque minute : le marchand le plus proche qui en vend une

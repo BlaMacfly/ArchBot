@@ -9,7 +9,10 @@
 //! - un dixième des PV en plus : la table d'options d'origine donne les mêmes paliers à 1 point de dégâts et à 10 PV
 //!   (1 à 24 et 10 à 240) ; un vingtième des PM (un dixième pour un lanceur de sorts) ; un cinquième de la précision ;
 //! - la vitesse d'attaque qu'une pièce autre que l'arme ajoute (`haste`) ;
-//! - les caractéristiques en plus, pesées selon la classe de celui qui porte la pièce (`stat_weights`).
+//! - les caractéristiques en plus, pesées selon la classe de celui qui porte la pièce (`stat_weights`) ;
+//! - les options à déclenchement (`Procs`), comptées à leur effet moyen en combat : dégâts par seconde des coups
+//!   critiques et des blessures ; un point par pour cent de coups adverses évités (cible étourdie, coup reçu changé en
+//!   PV), comme l'esquive ; PV et PM rendus toutes les dix secondes au même prix que les PV et PM en plus.
 //!
 //! L'hôte compte dans ces caractéristiques tout ce que l'exemplaire apporte : modèle, renforcement, pierres et runes
 //! serties, options. Il les calcule sur le personnage sans équipement : la valeur d'une pièce ne dépend pas de ce qui
@@ -21,6 +24,16 @@ use crate::world::ClassKind;
 
 /// PV qui valent un point de dégâts ou de défense (paliers de la table d'options d'origine).
 const HP_PER_POINT: f64 = 10.0;
+
+/// Dégâts moyens d'un coup d'une arme ordinaire, par niveau (armes de rang 1 de la table d'objets : 28 vers le niveau 15,
+/// 69 vers 45, 156 vers 85).
+const ORDINARY_HIT: f64 = 1.8;
+
+/// Coup moyen supposé d'un porteur de niveau `level`, pour peser la vitesse et les critiques d'une pièce qui n'est pas
+/// l'arme : il ne dépend pas de l'arme tenue, sinon deux pièces pourraient s'échanger sans fin.
+pub fn ordinary_hit(level: i64) -> f64 {
+    level.max(1) as f64 * ORDINARY_HIT
+}
 
 /// Valeur d'un PM : un lanceur de sorts en dépend deux fois plus.
 fn mp_weight(class: ClassKind) -> f64 {
@@ -44,6 +57,41 @@ pub fn stat_weights(class: ClassKind) -> [f64; 5] {
         ClassKind::Melee | ClassKind::Unknown => (MELEE_STR, 0.0, 0.0),
     };
     [8.0 / HP_PER_POINT, strength, intel, dex + 0.6 / 5.0 + 0.4, 5.38 * mp_weight(class)]
+}
+
+/// Options à déclenchement d'une pièce : chances en pour cent, durées en secondes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Procs {
+    /// Coups par seconde du porteur (0 : un) et dégâts moyens d'un coup.
+    pub hits: f64,
+    pub hit: f64,
+    /// Coup critique : chance, et dégâts en pour cent d'un coup normal.
+    pub crit: (f64, f64),
+    /// Blessure d'un coup : chance, durée, dégâts par seconde.
+    pub wound: (f64, f64, f64),
+    /// Étourdissement de la cible d'un coup : chance, durée.
+    pub stun: (f64, f64),
+    /// Coup reçu changé en PV (il ne blesse pas et soigne) : chance, part rendue en pour cent.
+    pub drain: (f64, f64),
+    /// PV et PM rendus toutes les dix secondes.
+    pub regen: (i32, i32),
+}
+
+impl Procs {
+    /// Part du temps (0 à 1) où un effet d'un coup est en place : il se renouvelle, il ne s'empile pas.
+    fn uptime(&self, (rate, secs): (f64, f64)) -> f64 {
+        let hits = if self.hits > 0.0 { self.hits } else { 1.0 };
+        1.0 - (1.0 - (rate / 100.0).clamp(0.0, 1.0)).powf(secs.max(0.0) * hits)
+    }
+
+    fn value(&self, class: ClassKind) -> f64 {
+        let hits = if self.hits > 0.0 { self.hits } else { 1.0 };
+        let crit = self.crit.0.clamp(0.0, 100.0) / 100.0 * (self.crit.1 - 100.0).max(0.0) / 100.0 * self.hit * hits;
+        let wound = self.uptime((self.wound.0, self.wound.1)) * self.wound.2;
+        let stun = self.uptime(self.stun) * 100.0;
+        let drain = self.drain.0.clamp(0.0, 80.0) * (1.0 + self.drain.1.max(0.0) / 100.0);
+        crit + wound + stun + drain + f64::from(self.regen.0) / HP_PER_POINT + f64::from(self.regen.1) * mp_weight(class)
+    }
 }
 
 /// Ce qu'une pièce apporte à un porteur d'une classe donnée (voir le module).
@@ -74,6 +122,8 @@ pub struct ItemStats {
     pub skill_block: i32,
     /// Dégâts par seconde qu'ajoute la vitesse d'attaque d'une pièce autre que l'arme.
     pub haste: f64,
+    /// Options à déclenchement.
+    pub procs: Procs,
     /// Caractéristiques en plus : constitution, force, intelligence, dextérité, sagesse.
     pub stat_bonus: [i32; 5],
     /// Classe de celui qui porterait la pièce (poids des caractéristiques).
@@ -87,6 +137,7 @@ impl ItemStats {
         let attack = if self.weapon && self.atk_speed > 0 { avg * f64::from(self.atk_speed) / 60.0 } else { avg };
         attack
             + self.haste
+            + self.procs.value(self.wearer)
             + f64::from(self.defense + self.heroic_defense + self.pdr + self.block + self.resist)
             + f64::from(self.elem_defense + self.skill_block) / 2.0
             + f64::from(self.hp) / HP_PER_POINT
@@ -190,6 +241,32 @@ mod tests {
         let gloves = armor(10, 5, 0);
         assert!(better(&ItemStats { haste: 1.5, ..gloves }, &[gloves]));
         assert!(better(&ItemStats { resist: 2, ..gloves }, &[gloves]));
+    }
+
+    #[test]
+    fn options_a_declenchement() {
+        let gloves = armor(10, 5, 0);
+        let with = |procs| ItemStats { procs: Procs { hits: 1.0, hit: 50.0, ..procs }, ..gloves };
+        let gain = |procs| with(procs).value() - gloves.value();
+        let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+        // Critique : 10 % de chance d'un coup à 150 % ajoutent 5 % des dégâts ; des dégâts critiques sans chance, rien.
+        assert!(near(gain(Procs { crit: (10.0, 150.0), ..Default::default() }), 2.5));
+        assert!(near(gain(Procs { crit: (0.0, 50.0), ..Default::default() }), 0.0));
+        assert!(near(gain(Procs { crit: (10.0, 90.0), ..Default::default() }), 0.0), "jamais un malus");
+        // Blessure de 40 dégâts par seconde pendant 6 s, une chance sur cinquante : en place 11 % du temps.
+        assert!(near(gain(Procs { wound: (2.0, 6.0, 40.0), ..Default::default() }), 40.0 * (1.0 - 0.98f64.powi(6))));
+        // Étourdir 1 s une fois sur vingt-cinq évite 4 % des coups ; un coup changé en PV est évité et soigne.
+        assert!(near(gain(Procs { stun: (4.0, 1.0), ..Default::default() }), 4.0));
+        assert!(near(gain(Procs { drain: (10.0, 20.0), ..Default::default() }), 12.0));
+        // Régénération : au prix des PV et des PM.
+        assert!(near(gain(Procs { regen: (20, 0), ..Default::default() }), 2.0));
+        assert!(near(gain(Procs { regen: (0, 40), ..Default::default() }), 2.0));
+        // Une arme à peine plus forte ne remplace pas celle qui blesse souvent ; une bien plus forte, si.
+        let sharp = ItemStats { procs: Procs { hits: 1.0, hit: 30.0, wound: (8.0, 6.0, 100.0), ..Default::default() }, ..weapon(10, 30, 30, 60) };
+        assert!(!better(&weapon(11, 33, 33, 60), &[sharp]));
+        assert!(better(&weapon(20, 90, 90, 60), &[sharp]));
+        // Le coup d'une arme ordinaire suit les niveaux.
+        assert!(near(ordinary_hit(50), 90.0) && ordinary_hit(0) > 0.0);
     }
 
     #[test]

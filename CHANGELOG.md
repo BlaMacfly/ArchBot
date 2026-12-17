@@ -1,5 +1,14 @@
 # Journal des versions
 
+## Non publié — 2026-12-17 (options à déclenchement)
+
+- **Valeur de l'équipement** : les options à déclenchement comptent, à leur effet moyen en combat. Coup critique et
+  blessure : dégâts par seconde ajoutés. Étourdissement et coup reçu changé en PV : un point par pour cent de coups évités,
+  comme l'esquive. Régénération : au prix des PV et des PM. Avant, un bot vendait une pièce dont tout l'intérêt était là.
+- **Vitesse d'attaque** d'une pièce autre que l'arme (gants…) : pesée sur les dégâts d'une arme ordinaire du niveau du bot,
+  et non plus sur ses dégâts à mains nues, qui la rendaient presque sans valeur.
+- Tests : 122 tests ArchBot (`options_a_declenchement`).
+
 ## Non publié — 2026-12-17 (mesure de charge)
 
 - **`/bot stats` dit où passe le temps** : une ligne « Étapes » donne, pour les huit étapes les plus longues du tour d'IA

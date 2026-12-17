@@ -16,9 +16,9 @@ use crate::world::convert::{self, ItemConvert};
 use crate::world::items::{EquipData, InventoryItem};
 use crate::world::npc_trade::{self, trade_op};
 use crate::world::npcs::event_function;
-use crate::world::options::fixed_options;
+use crate::world::options::{fixed_options, Gear};
 use crate::world::{equipment, heroic, Player, World, WorldCtx, WorldState};
-use archbot::gear::{better, worth_buying, ItemStats};
+use archbot::gear::{better, ordinary_hit, worth_buying, ItemStats, Procs};
 use archbot::world::{GearOffer, Pos};
 use archcore_net::schema::{self, mini};
 use archcore_net::{build_mini, Fields};
@@ -57,7 +57,8 @@ pub fn wearer(p: &Player) -> archbot::ClassKind {
 
 /// Ce que la pièce `e` apporte à `p`, pour `archbot::gear` : modèle, renforcement et pierres (`convert::effective`),
 /// options de l'exemplaire, de ses runes et options liées (celles de `equipment::worn_options`), appliqués par ArchCore
-/// au personnage sans équipement. Les options à déclenchement ne comptent que pour l'esquive.
+/// au personnage sans équipement. Les options à déclenchement comptent par leur effet
+/// moyen (`archbot::gear::Procs`).
 pub fn stats(ctx: &WorldCtx, p: &Player, e: &EquipData, conv: &ItemConvert, options: &[u16]) -> ItemStats {
     let Some(tpl) = ctx.templates.get(p.current_tid()).or_else(|| ctx.templates.get(p.ch.template_id)) else {
         return ItemStats { level: e.level, ..Default::default() };
@@ -70,18 +71,23 @@ pub fn stats(ctx: &WorldCtx, p: &Player, e: &EquipData, conv: &ItemConvert, opti
     let bare = make_factors(tpl, Some(&p.ch));
     let mut f = equipment::with_equipment(bare.clone(), std::slice::from_ref(&eff));
     ctx.options.apply(&mut f, &tids);
-    let mods = ctx.options.gear(&tids).mods;
+    let fx = ctx.options.gear(&tids);
+    let mods = &fx.mods;
     let extra = |v: &[i32; 15], b: &[i32; 15]| (1..=8).chain([heroic::ATTR]).map(|i| v[i] - b[i]).sum::<i32>();
     let stat_bonus = [0usize, 1, 2, 3, 6].map(|i| (f.status[i] - bare.status[i]) / 100);
     let weapon = e.kind == equipment::KIND_WEAPON;
-    // Coup moyen du personnage nu, pour la vitesse d'attaque d'une pièce qui n'est pas l'arme.
-    let hit = f64::from(bare.damage_min[0] + bare.damage_max[0]) / 2.0;
-    let haste = if weapon { 0.0 } else { f64::from(f.attack[2] - bare.attack[2]) / 60.0 * hit };
+    let damage = (f.damage_min[0] - bare.damage_min[0], f.damage_max[0] - bare.damage_max[0]);
+    let extra_damage = (extra(&f.damage_min, &bare.damage_min), extra(&f.damage_max, &bare.damage_max));
+    // Coup moyen : celui de l'arme, ou d'une arme ordinaire de son niveau pour une autre pièce.
+    let ordinary = ordinary_hit(p.ch.level as i64);
+    let hit = if weapon { f64::from(damage.0 + damage.1 + extra_damage.0 + extra_damage.1.max(extra_damage.0)) / 2.0 } else { ordinary };
+    let haste = if weapon { 0.0 } else { f64::from(f.attack[2] - bare.attack[2]) / 60.0 * ordinary };
+    let procs = procs(&fx, f64::from(if weapon { f.attack[2] } else { bare.attack[2] }) / 60.0, hit);
     ItemStats {
         level: e.level,
         weapon,
-        damage: (f.damage_min[0] - bare.damage_min[0], f.damage_max[0] - bare.damage_max[0]),
-        extra_damage: (extra(&f.damage_min, &bare.damage_min), extra(&f.damage_max, &bare.damage_max)),
+        damage,
+        extra_damage,
         atk_speed: if weapon { f.attack[2] } else { 0 },
         defense: f.defense_point[0] - bare.defense_point[0],
         elem_defense: (1..=8).map(|i| f.defense_point[i] - bare.defense_point[i]).sum(),
@@ -94,8 +100,28 @@ pub fn stats(ctx: &WorldCtx, p: &Player, e: &EquipData, conv: &ItemConvert, opti
         resist: f.defense_rate[0] - bare.defense_rate[0],
         skill_block: f.defense_rate[10] - bare.defense_rate[10],
         haste,
+        procs,
         stat_bonus,
         wearer: class,
+    }
+}
+
+/// Options à déclenchement d'une pièce, pour `archbot::gear`. Une blessure ou un étourdissement en remplace un autre
+/// (`effects::push`) : le plus fort seul compte. « Critical » sans chance (dégâts critiques en plus) ne vaut que sur une
+/// pièce qui donne aussi la chance.
+fn procs(fx: &Gear, hits: f64, hit: f64) -> Procs {
+    let secs = |ms: u64| ms as f64 / 1000.0;
+    let strongest = |v: Vec<(f64, f64, f64)>| v.into_iter().max_by(|a, b| (a.0 * a.1 * a.2).total_cmp(&(b.0 * b.1 * b.2))).unwrap_or_default();
+    let wound = strongest(fx.wounds.iter().map(|w| (w.rate, secs(w.duration_ms), w.damages.iter().map(|(_, d)| f64::from(*d)).sum())).collect());
+    let stun = strongest(fx.stuns.iter().map(|(rate, ms)| (*rate, secs(*ms), 1.0)).collect());
+    Procs {
+        hits,
+        hit,
+        crit: (fx.mods.crit_rate, fx.mods.crit_dmg),
+        wound,
+        stun: (stun.0, stun.1),
+        drain: (fx.mods.to_hp_rate, fx.mods.to_hp),
+        regen: (fx.regen_hp, fx.regen_mp),
     }
 }
 
