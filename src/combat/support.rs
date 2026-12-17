@@ -26,6 +26,8 @@ pub struct Plan {
     pub at: Pos,
     pub range: f64,
     pub heal: bool,
+    /// Purge d'un allié.
+    pub purge: bool,
 }
 
 /// Un allié est soigné sous cette part de PV.
@@ -87,6 +89,18 @@ pub fn pick_heal(me: &SelfView, allies: &[Ally], skills: &[SkillView], ally_belo
     None
 }
 
+/// Purge d'un allié étourdi ou ralenti : le plus proche à qui une compétence retirerait un affaiblissement (`cures`), à
+/// [`BUFF_REACH`] au plus.
+pub fn pick_purge(me: &SelfView, allies: &[Ally], skills: &[SkillView], skip: &dyn Fn(u32, EntityId) -> bool) -> Option<Plan> {
+    skills
+        .iter()
+        .filter(|s| payable(me, s, 0.0))
+        .flat_map(|s| allies.iter().filter(move |a| s.cures.contains(&a.id)).map(move |a| (s, a)))
+        .filter(|(s, a)| !skip(s.id, a.id) && me.pos.dist2d(a.pos) <= BUFF_REACH)
+        .min_by(|x, y| me.pos.dist2d(x.1.pos).total_cmp(&me.pos.dist2d(y.1.pos)))
+        .map(|(s, a)| Plan { purge: true, ..plan(me, s, a.id, a.pos, false) })
+}
+
 /// Renforcement à entretenir : une compétence amie à effet durable dont l'effet (ou un effet de sa famille) manque au
 /// bot, ou à un allié pour une compétence de groupe (dans la zone) ou « sur un ami » (à [`BUFF_REACH`] au plus).
 pub fn pick_buff(me: &SelfView, allies: &[Ally], skills: &[SkillView], skip: &dyn Fn(u32, EntityId) -> bool) -> Option<Plan> {
@@ -110,7 +124,7 @@ pub fn pick_buff(me: &SelfView, allies: &[Ally], skills: &[SkillView], skip: &dy
 }
 
 fn plan(me: &SelfView, s: &SkillView, target: EntityId, at: Pos, heal: bool) -> Plan {
-    Plan { skill: s.id, tid: s.tid, target, at, range: if target == me.id { f64::INFINITY } else { range_of(me, s) }, heal }
+    Plan { skill: s.id, tid: s.tid, target, at, range: if target == me.id { f64::INFINITY } else { range_of(me, s) }, heal, purge: false }
 }
 
 #[cfg(test)]
@@ -162,6 +176,19 @@ mod tests {
         assert_eq!(pick_heal(&me(), std::slice::from_ref(&near), std::slice::from_ref(&party_heal), ALLY_HEAL_BELOW, NO).map(|p| p.target), Some(1), "lancé sur soi");
         let far = Ally { pos: Pos::new(2000.0, 0.0, 0.0), ..near };
         assert_eq!(pick_heal(&me(), &[far], &[party_heal], ALLY_HEAL_BELOW, NO), None, "hors de la zone");
+    }
+
+    #[test]
+    fn purge_de_l_allie_etourdi() {
+        // Comme Disentangle : vise un ennemi ou un ami, retire étourdissement et ralentissement.
+        let s = SkillView { id: 20, offensive: true, on_friend: true, ready: true, cost_mp: 50, range: 600.0, cures: vec![3, 4], ..Default::default() };
+        let at = |id, x| Ally { id, pos: Pos::new(x, 0.0, 0.0), hp_ratio: 1.0, effects: &[] };
+        let allies = [at(2, 100.0), at(3, 900.0), at(4, 400.0)];
+        let p = pick_purge(&me(), &allies, std::slice::from_ref(&s), NO).unwrap();
+        assert_eq!((p.target, p.range, p.purge, p.heal), (4, 600.0, true, false), "le plus proche des affaiblis");
+        assert_eq!(pick_purge(&me(), &allies, std::slice::from_ref(&s), &|_, t| t == 4).map(|p| p.target), Some(3), "essai récent écarté");
+        assert_eq!(pick_purge(&me(), &allies[..1], std::slice::from_ref(&s), NO), None, "personne d'affaibli");
+        assert_eq!(pick_purge(&me(), &allies, &[SkillView { ready: false, ..s }], NO), None, "pas prête");
     }
 
     #[test]

@@ -61,6 +61,9 @@ pub struct BotEntry {
     pub visit: Option<merchant::Visit>,
     /// Quête de chasse proposée au moteur (refaite avec les terrains de chasse).
     pub quest_offer: Option<archbot::world::QuestOffer>,
+    /// Quêtes en cours et finies lors de cette proposition : une suite est proposée dès qu'elles changent, sans attendre la
+    /// recherche suivante (le bot quitterait son village entre deux quêtes).
+    pub quests_at: (usize, usize),
     /// Quêtes prises, rendues et abandonnées déjà comptées.
     pub quests_seen: (u32, u32, u32),
     /// Départs vers un terrain de chasse déjà annoncés au journal, passages chez le marchand déjà comptés.
@@ -72,6 +75,7 @@ pub struct BotEntry {
     pub portal_trips_seen: u32,
     /// Soins d'allié et renforcements déjà comptés.
     pub heals_seen: u32,
+    pub purges_seen: u32,
     pub buffs_seen: u32,
 }
 
@@ -228,7 +232,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), lost: false, visit: None, quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, ways_out_seen: 0, grounds_left_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), lost: false, visit: None, quest_offer: None, quests_at: (0, 0), quests_seen: (0, 0, 0), relocations_seen: 0, ways_out_seen: 0, grounds_left_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, purges_seen: 0, buffs_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -460,9 +464,10 @@ impl Manager {
         }
         if self.cfg.quests && self.quests.is_none() {
             let objs = quests::quest_objects(&world.ctx).await;
-            let b = quests::QuestBoard::build(&world.ctx, st, &objs);
+            let personal = quests::personal_quests(&world.ctx).await;
+            let b = quests::QuestBoard::build(&world.ctx, st, &objs, &personal);
             let from_objects = b.givers.iter().filter(|g| g.object.is_some()).count();
-            info!("[archbot] {} PNJ de quête et {from_objects} objet(s) du monde qui donnent ou reprennent des quêtes, {} quête(s) à la portée des bots, {} objet(s) du monde où ramasser, {} objet(s) de quête en boutique", b.givers.len() - from_objects, b.suitable.len(), b.objects.len(), b.vendors.len());
+            info!("[archbot] {} PNJ de quête et {from_objects} objet(s) du monde qui donnent ou reprennent des quêtes, {} quête(s) à la portée des bots (dont {} personnelles), {} objet(s) du monde où ramasser, {} objet(s) de quête en boutique", b.givers.len() - from_objects, b.suitable.len(), b.personal.len(), b.objects.len(), b.vendors.len());
             self.quests = Some(b);
         }
         if first {
@@ -553,6 +558,17 @@ impl Manager {
                     searched = true;
                 }
             }
+            if let (Some(e), Some(pl)) = (self.bots.get_mut(&sid), st.players.get(&sid)) {
+                let at = (pl.quests.active.len(), pl.quests.done.len());
+                if master.is_none() && at != e.quests_at {
+                    e.quests_at = at;
+                    if !searched {
+                        let (_, above) = e.brain.caution().level_window(&self.cfg);
+                        e.quest_offer = self.quests.as_ref().and_then(|b| b.offer(&world.ctx, pl, self.cfg.max_travel_units, above));
+                        searched = true;
+                    }
+                }
+            }
             if searched {
                 self.metrics.record_phase("recherche", t.elapsed());
             }
@@ -639,6 +655,10 @@ impl Manager {
                 if s.ally_heals > e.heals_seen {
                     self.metrics.ally_heals += (s.ally_heals - e.heals_seen) as u64;
                     e.heals_seen = s.ally_heals;
+                }
+                if s.purges > e.purges_seen {
+                    self.metrics.purges += (s.purges - e.purges_seen) as u64;
+                    e.purges_seen = s.purges;
                 }
                 if s.buffs > e.buffs_seen {
                     self.metrics.buffs += (s.buffs - e.buffs_seen) as u64;

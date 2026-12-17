@@ -26,10 +26,12 @@ use std::collections::HashSet;
 
 /// Part de la bourse que l'équipement peut prendre (le reste : potions, réparations).
 const GEAR_SHARE: f64 = 0.5;
+/// La même part pour une pièce qui remplit un emplacement vide : une armure manquante passe avant un stock de potions.
+const BARE_SHARE: f64 = 0.8;
 /// Marge sur les prix (taxe de la région).
 const TAX_MARGIN: f64 = 1.3;
 /// Pièces achetées au plus par passage.
-const MAX_PIECES: usize = 2;
+const MAX_PIECES: usize = 4;
 
 /// Un marchand qui vend en or des pièces d'équipement.
 #[derive(Clone, Debug)]
@@ -156,10 +158,10 @@ fn upgrade(ctx: &WorldCtx, p: &Player, e: &EquipData, new: impl FnOnce() -> Item
     wanted(&new, &old).then(|| archbot::gear::gain(&new, &old))
 }
 
-/// Pièces à acheter parmi `items` avec `budget` : les plus grands gains de valeur d'abord (puis niveau d'objet le plus
+/// Pièces à acheter parmi `items` avec la bourse du personnage (`GEAR_SHARE`, `BARE_SHARE` pour un emplacement vide) : les plus grands gains de valeur d'abord (puis niveau d'objet le plus
 /// haut, puis la moins chère), `MAX_PIECES` au plus ; ni une partie pour laquelle le sac a déjà mieux, ni
 /// deux pièces qui se gênent (mêmes mains). Rend (TID, prix unitaire).
-pub fn choose(ctx: &WorldCtx, p: &Player, items: &[u32], budget: f64) -> Vec<(u32, i64)> {
+pub fn choose(ctx: &WorldCtx, p: &Player, items: &[u32]) -> Vec<(u32, i64)> {
     // Parties déjà servies par une pièce du sac (portée au prochain `EquipUpgrades`).
     let mut taken: HashSet<i64> = p
         .inventory
@@ -184,7 +186,8 @@ pub fn choose(ctx: &WorldCtx, p: &Player, items: &[u32], budget: f64) -> Vec<(u3
         .collect();
     // Plus grand progrès, puis niveau le plus haut, puis le moins cher.
     cands.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)).then(a.3.cmp(&b.3)));
-    let mut left = budget;
+    let purse = p.ch.money as f64;
+    let mut spent = 0.0;
     let mut out = Vec::new();
     for (_, _, tid, price, e) in cands {
         if out.len() >= MAX_PIECES {
@@ -194,14 +197,19 @@ pub fn choose(ctx: &WorldCtx, p: &Player, items: &[u32], budget: f64) -> Vec<(u3
         let mut parts = equipment::displaced(&p.inventory, &ctx.catalog, e, at);
         parts.push(at);
         let cost = price as f64 * TAX_MARGIN;
-        if parts.iter().any(|x| taken.contains(x)) || cost > left {
+        if parts.iter().any(|x| taken.contains(x)) || spent + cost > purse * share(p.inventory.equipment.keys().any(|x| parts.contains(x))) {
             continue;
         }
-        left -= cost;
+        spent += cost;
         taken.extend(parts);
         out.push((tid, price));
     }
     out
+}
+
+/// Part de la bourse permise pour une pièce, selon qu'elle en remplace une (`worn`) ou remplit un emplacement vide.
+fn share(worn: bool) -> f64 {
+    if worn { GEAR_SHARE } else { BARE_SHARE }
 }
 
 impl GearShops {
@@ -230,11 +238,10 @@ impl GearShops {
     /// la part de la bourse réservée à l'équipement ; avec le prix des pièces choisies, taxe comprise.
     pub fn for_player(&self, ctx: &WorldCtx, p: &Player, max: f64) -> Option<GearOffer> {
         let from = to_pos(p.ch.pos());
-        let budget = p.ch.money as f64 * GEAR_SHARE;
         let mut near: Vec<(f64, &GearShop)> = self.list.iter().map(|s| (s.pos.dist2d(from), s)).filter(|(d, _)| *d <= max).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         near.into_iter().find_map(|(_, s)| {
-            let picks = choose(ctx, p, &s.items, budget);
+            let picks = choose(ctx, p, &s.items);
             (!picks.is_empty()).then(|| GearOffer { at: s.pos, cost: picks.iter().map(|(_, price)| (*price as f64 * TAX_MARGIN).ceil() as u64).sum() })
         })
     }
@@ -269,7 +276,7 @@ pub async fn buy(world: &World, st: &mut WorldState, sid: u32) -> anyhow::Result
     let tids: Vec<u32> = shop.iter().map(|it| it.tid).collect();
     let picks = {
         let p = &st.players[&sid];
-        choose(ctx, p, &tids, p.ch.money as f64 * GEAR_SHARE)
+        choose(ctx, p, &tids)
     };
     let mut bought = Vec::new();
     for (tid, _) in picks {
@@ -284,4 +291,16 @@ pub async fn buy(world: &World, st: &mut WorldState, sid: u32) -> anyhow::Result
     npc_trade::close(st, sid);
     info!("[archbot] {name} chez {} : équipement acheté : {}", npc.name, if bought.is_empty() { "rien".to_string() } else { bought.join(", ") });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_emplacement_vide_passe_avant_les_potions() {
+        // Bourse de 35 : une pièce à 21 (27,3 avec la marge de taxe) n'est achetée que si rien n'est porté à sa place.
+        let cost = 21.0 * TAX_MARGIN;
+        assert!(cost <= 35.0 * share(false) && cost > 35.0 * share(true));
+    }
 }

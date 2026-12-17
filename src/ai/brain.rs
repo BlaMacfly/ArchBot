@@ -108,6 +108,8 @@ pub struct BrainStats {
     pub crafts: u32,
     /// Soins lancés sur un allié, renforcements lancés (sur soi ou un allié).
     pub ally_heals: u32,
+    /// Purges lancées sur un allié.
+    pub purges: u32,
     pub buffs: u32,
     /// Niveaux gagnés depuis l'entrée en jeu.
     pub level_ups: u32,
@@ -1607,7 +1609,7 @@ impl Brain {
         out
     }
 
-    /// Soin (`heals`) ou renforcement (`buffs`) à donner : l'incantation (arrêt d'abord, un déplacement
+    /// Soin ou purge (`heals`) ou renforcement (`buffs`) à donner : l'incantation (arrêt d'abord, un déplacement
     /// l'interromprait) si la cible est à portée, sinon, avec `approach`, la course jusqu'à elle.
     fn support(&mut self, p: &Perception, cfg: &BotConfig, heals: bool, buffs: bool, approach: bool) -> Option<Vec<Action>> {
         let now = p.now;
@@ -1619,7 +1621,7 @@ impl Brain {
         let tries = &self.support_tries;
         let skip = |s: u32, t: EntityId| tries.iter().any(|x| x.0 == s && x.1 == t);
         let ally_below = if self.role == Some(party::Role::Support) { support::HEALER_ALLY_HEAL_BELOW } else { support::ALLY_HEAL_BELOW };
-        let plan = heals.then(|| support::pick_heal(&p.me, &allies, &p.skills, ally_below, &skip)).flatten().or_else(|| buffs.then(|| support::pick_buff(&p.me, &allies, &p.skills, &skip)).flatten())?;
+        let plan = heals.then(|| support::pick_heal(&p.me, &allies, &p.skills, ally_below, &skip)).flatten().or_else(|| heals.then(|| support::pick_purge(&p.me, &allies, &p.skills, &skip)).flatten()).or_else(|| buffs.then(|| support::pick_buff(&p.me, &allies, &p.skills, &skip)).flatten())?;
         let d = p.me.pos.dist2d(plan.at);
         if d <= plan.range {
             let cast_ms = p.skills.iter().find(|s| s.id == plan.skill).map(|s| s.cast_ms).unwrap_or(0);
@@ -1627,6 +1629,8 @@ impl Brain {
             self.support_tries.push((plan.skill, plan.target, now + retry));
             if plan.heal && plan.target != p.me.id {
                 self.stats.ally_heals += 1;
+            } else if plan.purge {
+                self.stats.purges += 1;
             } else if !plan.heal {
                 self.stats.buffs += 1;
             }

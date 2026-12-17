@@ -1,7 +1,9 @@
 //! Métriques du module : durée des tours d'IA, bots traités, actions, erreurs, répartition des états.
 
+pub mod process;
+
 use crate::ai::state::BotState;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Étapes montrées dans le rapport (les plus longues d'abord).
 const PHASES_SHOWN: usize = 8;
@@ -53,6 +55,8 @@ pub struct Metrics {
     pub quests_abandoned: u64,
     /// Soins lancés sur un allié, renforcements lancés.
     pub ally_heals: u64,
+    /// Purges d'un allié (étourdissement, ralentissement).
+    pub purges: u64,
     pub buffs: u64,
     /// Groupes de bots formés et dissous.
     pub bot_parties_formed: u64,
@@ -63,10 +67,13 @@ pub struct Metrics {
     pub chat_replies: u64,
     pub chat_errors: u64,
     pub phases: Vec<Phase>,
+    /// Processeur et mémoire du serveur.
+    pub process: process::Process,
 }
 
 impl Metrics {
     pub fn record_tick(&mut self, took: Duration, thought: usize) {
+        self.process.sample(Instant::now());
         self.ticks += 1;
         self.thoughts += thought as u64;
         self.last_tick = took;
@@ -137,8 +144,8 @@ impl Metrics {
         actions.sort();
         lines.push(format!("Actions : {}", if actions.is_empty() { "aucune".to_string() } else { actions.join(", ") }));
         lines.push(format!(
-            "Entrées {}, sorties {}, remises à zéro {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, trajets en portail {}, passages chez le marchand {}, réparations {}, quêtes prises {}, rendues {} et abandonnées {}, soins d'allié {}, renforcements {}, groupes de bots formés {} et dissous {}, pensées {}, erreurs {}",
-            self.spawned, self.despawned, self.resets, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.portal_trips, self.shop_visits, self.repairs, self.quests_taken, self.quests_done, self.quests_abandoned, self.ally_heals, self.buffs, self.bot_parties_formed, self.bot_parties_ended, self.thoughts, self.errors
+            "Entrées {}, sorties {}, remises à zéro {}, monstres tués {}, morts {}, niveaux gagnés {}, expérience gagnée {}, changements de terrain {}, trajets en portail {}, passages chez le marchand {}, réparations {}, quêtes prises {}, rendues {} et abandonnées {}, soins d'allié {}, purges {}, renforcements {}, groupes de bots formés {} et dissous {}, pensées {}, erreurs {}",
+            self.spawned, self.despawned, self.resets, self.kills, self.deaths, self.level_ups, self.exp_gained, self.relocations, self.portal_trips, self.shop_visits, self.repairs, self.quests_taken, self.quests_done, self.quests_abandoned, self.ally_heals, self.purges, self.buffs, self.bot_parties_formed, self.bot_parties_ended, self.thoughts, self.errors
         ));
         if !self.phases.is_empty() {
             let mut slow = self.phases.clone();
@@ -147,6 +154,7 @@ impl Metrics {
             let list: Vec<String> = slow.iter().take(PHASES_SHOWN).map(|p| format!("{} {:.2}/{:.1} ({})", p.name, ms(p.total) / p.count.max(1) as f64, ms(p.max), p.count)).collect();
             lines.push(format!("Étapes, moyenne/maximum en ms (nombre) : {}", list.join(", ")));
         }
+        lines.extend(self.process.line());
         if self.chat_requests > 0 {
             lines.push(format!("API Claude : requêtes {}, réponses {}, échecs {}", self.chat_requests, self.chat_replies, self.chat_errors));
         }

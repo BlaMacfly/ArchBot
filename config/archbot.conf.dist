@@ -218,6 +218,8 @@ ArchBot.Portals = 1
 #        (parler à un PNJ, lui porter l'objet remis au départ) auprès des PNJ,
 #        puis va les rendre. L'objet à rapporter qui se vend en or chez un
 #        marchand est acheté ; les objets à trouver ailleurs sont laissés de côté.
+#        Les quêtes personnelles, sans PNJ (présentation du village, première
+#        armure, première compétence), sont prises et rendues depuis le journal.
 #        Défaut : 1
 
 ArchBot.Quests = 1
@@ -252,8 +254,8 @@ ArchBot.BotPartyMinutes = 30
 #    ArchBot.BuyGear
 #        1 : un bot autonome va chez le marchand d'armes ou d'armures le plus
 #        proche qui vend une pièce valant nettement mieux que la sienne (10 %
-#        au moins, caractéristiques et options comprises) et l'achète (deux pièces au plus par passage, la
-#        moitié de sa bourse au plus, un passage tous les quarts d'heure), puis
+#        au moins, caractéristiques et options comprises) et l'achète (quatre pièces au plus par passage, la
+#        moitié de sa bourse au plus, 80 % pour un emplacement encore vide, un passage tous les quarts d'heure), puis
 #        la porte.
 #        Défaut : 1
 
@@ -297,9 +299,10 @@ ArchBot.CompanionErrands = 1
 
 #    ArchBot.CompanionBuyGear
 #        1 : pendant ces courses, un compagnon achète aussi avec son propre or
-#        les pièces d'équipement nettement meilleures que les siennes (deux au
-#        plus par passage, la moitié de sa bourse au plus, un passage tous les
-#        quarts d'heure), puis les porte. Sans effet si CompanionErrands vaut 0.
+#        les pièces d'équipement nettement meilleures que les siennes (quatre au
+#        plus par passage, la moitié de sa bourse au plus, 80 % pour un
+#        emplacement encore vide, un passage tous les quarts d'heure), puis les
+#        porte. Sans effet si CompanionErrands vaut 0.
 #        Défaut : 1
 
 ArchBot.CompanionBuyGear = 1

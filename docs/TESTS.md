@@ -7,10 +7,10 @@ serveur ; un test serveur ne prouve rien sur le rendu dans le client.
 
 ## 1. Tests unitaires du moteur (`cargo test` dans ArchBot)
 
-62 tests : 41 unitaires (géométrie, configuration et validation, états, A* et contournement, traversée des
+126 tests : 75 unitaires (géométrie, configuration et validation, états, A* et contournement, traversée des
 cellules, navigation et blocage, ciblage, survie, classes, formation, commandes, population, métriques,
 cerveau : riposte → butin → exploration, mort et résurrection, fuite et repos, compagnon, classe à distance,
-cible inaccessible, exploration qui s'éloigne puis campe, progression d'expérience en 64 bits, choix des bots à faire sortir quand la population visée baisse, bot déplacé loin de son point d'ancrage, soin du plus blessé, soin de groupe dans la zone, renforcements entretenus) et 21 scénarios dans un monde simulé
+cible inaccessible, exploration qui s'éloigne puis campe, progression d'expérience en 64 bits, choix des bots à faire sortir quand la population visée baisse, bot déplacé loin de son point d'ancrage, soin du plus blessé, soin de groupe dans la zone, renforcements entretenus, purge d'un allié, part de bourse par emplacement, mesure du processus) et 51 scénarios dans un monde simulé
 (`tests/scenarios.rs`) :
 
 | Test de la mission | Scénario | Résultat |
@@ -300,6 +300,24 @@ Les quatre DragonScion (niveaux 5 à 9), qui n'avaient jamais de proie, rejoigne
 continent humain ; pendant l'essai, deux d'entre eux gagnent deux combats chacun. Ils arrivent sans argent ni réserve de
 potions et restent fragiles : 6 des 7 morts sont les leurs. 0 erreur ; `sim bots` 18/18 ; 423 tests ArchCore, 119 tests
 ArchBot.
+
+Quêtes du journal et premières pièces d'armure (17 décembre 2026), 30 min par passe, mêmes bots de départ.
+
+| Jeu de bots | Version | Quêtes rendues | Pièces achetées | Victoires | Morts |
+|---|---|---|---|---|---|
+| 20 DragonScion, niveaux 1 à 10 | avant | 18 | 2 | 39 | 34 |
+| 20 DragonScion, niveaux 1 à 10 | ce lot, 1re passe | 80 | 15 | 218 | 16 |
+| 20 DragonScion, niveaux 1 à 10 | ce lot, 2e passe | 79 | 12 | 234 | 14 |
+| 20 bots de toutes races, dont 4 DragonScion | avant | 37 | – | 2089 | 5 |
+| 20 bots de toutes races, dont 4 DragonScion | ce lot | 46 | – | 1791 | 8 |
+
+Les deux passes de DragonScion concordent. Quêtes rendues et achats montent pour presque tous ; les victoires restent
+très inégales : quatre bots en font 85 % puis 74 %, et ce ne sont pas les mêmes d'une passe à l'autre. Les bots de niveau 1
+à 4 gagnent donc surtout quand ils arrivent vivants sur le continent humain. Dans la population ordinaire, 14 % de
+victoires en moins et 4 % d'expérience en moins sur une seule passe de chaque version : le nombre de victoires d'un même
+bot varie du simple au double entre deux passes, cet écart n'est donc ni expliqué ni écarté. Aucune purge n'a eu lieu
+(Disentangle s'apprend au niveau 56) : elle n'est vérifiée que dans le moteur. `/bot stats` relève 2,3 à 3,3 % d'un cœur et
+287 Mo au plus pour le serveur. 0 erreur ; `sim bots` 18/18 ; 425 tests ArchCore, 126 tests ArchBot.
 
 Bots DragonScion (17 décembre 2026), 30 min par passe. « Intermédiaire » : même règle de distance, calculée dans le tour
 d'IA et avec 60 000 cases par trajet au lieu de 150 000.

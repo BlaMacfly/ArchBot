@@ -17,6 +17,10 @@
 //! démarrage : ArchCore ne les énumère pas) ; un objet se désigne par un EVENT_BASE { type 1, numéro de l'objet, -,
 //! 27 }, à 1600 unités au plus.
 //!
+//! Quêtes personnelles (`Self_Quest`, sans PNJ) : prises et rendues depuis le journal, là où se trouve le bot, comme
+//! le client. Elles ouvrent la suite de présentation de chaque village (marchand, forgeron, banquier…) et demandent
+//! d'acheter la première armure, rendue avec la récompense.
+//!
 //! Récolte (`world/product.rs`) : apprise chez un PNJ de production de la catégorie 0 (AGPMEVENTPRODUCT op 0 puis
 //! op 2), outil acheté chez un marchand ; sur un cadavre que la compétence récolte à son niveau et qui peut donner
 //! l'objet demandé, le lancement de la compétence (AGPMSKILL, comme le client), puis la barre de 5,4 s que le bot
@@ -38,6 +42,8 @@ use std::collections::{HashMap, HashSet};
 /// Distance au plus entre le PNJ qui donne une quête et un point d'apparition de chaque monstre demandé, ou chaque
 /// objet du monde où ramasser.
 const QUEST_AREA: f64 = 30_000.0;
+/// La même distance pour un objet du monde d'une quête sans monstre à tuer : un seul aller-retour suffit.
+const GATHER_AREA: f64 = 40_000.0;
 
 /// Un PNJ (ou un objet du monde, `object`) qui donne et reprend des quêtes : où l'aborder, son groupe de quêtes.
 #[derive(Clone, Debug)]
@@ -58,6 +64,15 @@ pub async fn quest_objects(ctx: &WorldCtx) -> Vec<u32> {
     }
 }
 
+/// Quêtes personnelles : prises et rendues depuis le journal, sans PNJ (`Self_Quest`).
+pub async fn personal_quests(ctx: &WorldCtx) -> Vec<u32> {
+    let rows = ctx.db.world.rows("SELECT tid FROM quest_template ORDER BY tid", ()).await.unwrap_or_else(|e| {
+        crate::warn!("[archbot] quêtes personnelles illisibles : {e}");
+        Vec::new()
+    });
+    rows.into_iter().filter_map(|r| r.get::<u32, _>(0)).filter(|tid| ctx.quests.get(*tid).is_some_and(|t| t.self_quest)).collect()
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct QuestBoard {
     pub givers: Vec<Giver>,
@@ -69,6 +84,8 @@ pub struct QuestBoard {
     pub vendors: HashMap<u32, Vec<Pos>>,
     /// Quêtes qu'un bot sait remplir.
     pub suitable: HashSet<u32>,
+    /// Parmi elles, les quêtes personnelles : prises et rendues sur place, depuis le journal.
+    pub personal: Vec<u32>,
     /// Objets de quête récoltés sur des cadavres : (monstre présent, niveau de la compétence de récolte où il le donne).
     pub harvest: HashMap<u32, Vec<(u32, u32)>>,
     /// Objets de quête fabriqués (cuisine, alchimie) dont chaque matériau se récolte ou s'achète en or.
@@ -169,7 +186,7 @@ const PURCHASE_MARGIN: f64 = 1.3;
 pub const TRAINING_MAX: u32 = 5;
 
 impl QuestBoard {
-    pub fn build(ctx: &WorldCtx, st: &WorldState, quest_objects: &[u32]) -> Self {
+    pub fn build(ctx: &WorldCtx, st: &WorldState, quest_objects: &[u32], personal: &[u32]) -> Self {
         let mut spawns: HashMap<u32, Vec<(Pos, i32)>> = HashMap::new();
         for m in st.monsters.monsters.iter().filter(|m| m.owner.is_none() && m.spawn_id != 0 && st.monsters.attackable(m)) {
             spawns.entry(m.tid).or_default().push((to_pos(m.home), m.level as i32));
@@ -201,6 +218,7 @@ impl QuestBoard {
             .iter()
             .filter_map(|(_, g, _)| ctx.quests.group(*g).map(|(give, _)| give.clone()))
             .flatten()
+            .chain(personal.iter().copied())
             .filter_map(|tid| ctx.quests.get(tid))
             .filter_map(|t| t.item.filter(|(item, n)| !from_quest(t, *item, *n)).map(|(item, _)| item))
             .collect();
@@ -260,31 +278,34 @@ impl QuestBoard {
                 })
             })
             .collect();
-        for (pos, group, object) in sources {
-            let Some((give, _)) = ctx.quests.group(group) else { continue };
-            for tid in give {
-                let Some(t) = ctx.quests.get(*tid).filter(|t| doable(t, |i| vendors.contains_key(&i) || harvest.contains_key(&i) || crafts.contains(&i))) else { continue };
-                if !t.hunts.iter().flatten().all(|h| spawns.contains_key(&h.monster)) {
-                    continue;
-                }
-                let mut reachable = true;
-                for g in t.gathers.iter().flatten() {
-                    if !objects.contains_key(&g.object) {
-                        match ctx.quests.object(g.object).and_then(|(_, at)| approach_at(ctx, at)) {
-                            Some(at) => {
-                                objects.insert(g.object, at);
-                            }
-                            None => reachable = false,
+        let offered = sources.iter().filter_map(|(_, g, _)| ctx.quests.group(*g)).flat_map(|(give, _)| give);
+        for tid in offered.chain(personal) {
+            let Some(t) = ctx.quests.get(*tid).filter(|t| doable(t, |i| vendors.contains_key(&i) || harvest.contains_key(&i) || crafts.contains(&i))) else { continue };
+            if !t.hunts.iter().flatten().all(|h| spawns.contains_key(&h.monster)) {
+                continue;
+            }
+            let mut reachable = true;
+            for g in t.gathers.iter().flatten() {
+                if !objects.contains_key(&g.object) {
+                    match ctx.quests.object(g.object).and_then(|(_, at)| approach_at(ctx, at)) {
+                        Some(at) => {
+                            objects.insert(g.object, at);
                         }
+                        None => reachable = false,
                     }
                 }
-                if reachable {
-                    suitable.insert(*tid);
-                }
             }
-            givers.push(Giver { pos, group, object });
+            if reachable {
+                suitable.insert(*tid);
+            }
         }
-        QuestBoard { givers, spawns, objects, vendors, suitable, harvest, crafts, teachers, tool_vendors }
+        for (pos, group, object) in sources {
+            if ctx.quests.group(group).is_some() {
+                givers.push(Giver { pos, group, object });
+            }
+        }
+        let personal = personal.iter().copied().filter(|tid| suitable.contains(tid)).collect();
+        QuestBoard { givers, spawns, objects, vendors, suitable, personal, harvest, crafts, teachers, tool_vendors }
     }
 
     /// L'objet à rapporter (`item`, au nombre `n`) se récolte : il ne vient pas de la quête et ne s'achète pas en or.
@@ -453,8 +474,11 @@ impl QuestBoard {
         self.spawns.get(&tid)?.iter().copied().min_by(|a, b| a.0.dist2d(from).total_cmp(&b.0.dist2d(from)))
     }
 
-    /// Où aborder le PNJ le plus proche de `from` qui reprend la quête `tid`.
+    /// Où aborder le PNJ le plus proche de `from` qui reprend la quête `tid` ; `from` pour une quête personnelle.
     fn turn_in(&self, ctx: &WorldCtx, tid: u32, from: Pos) -> Option<Pos> {
+        if self.personal.contains(&tid) {
+            return Some(from);
+        }
         self.givers
             .iter()
             .filter(|g| ctx.quests.group(g.group).is_some_and(|(_, confirm)| confirm.contains(&tid)))
@@ -512,14 +536,85 @@ impl QuestBoard {
             .collect()
     }
 
+    /// La quête `t`, donnée en `at`, convient-elle au personnage (voir `offer`) : la distance du plus lointain des lieux
+    /// où elle mène, ou rien.
+    fn reach(&self, ctx: &WorldCtx, p: &Player, at: Pos, max: f64, above: i32, t: &QuestTemplate) -> Option<f64> {
+        let (level, race, class) = (p.ch.level, p.factors.ftype[0] as i64, p.factors.ftype[2] as i64);
+        if t.refusal(level, race, class, &p.quests).is_some() {
+            return None;
+        }
+        let gather_area = if t.hunts.iter().flatten().next().is_none() && t.drops.is_empty() { GATHER_AREA } else { QUEST_AREA };
+        let mut far = self.turn_in(ctx, t.tid, at).map(|c| c.dist2d(at)).filter(|d| *d <= max)?;
+        for h in t.hunts.iter().flatten() {
+            let (spawn, lv) = self.nearest_spawn(h.monster, at)?;
+            let d = spawn.dist2d(at);
+            if d > QUEST_AREA || lv > level + above {
+                return None;
+            }
+            far = far.max(d);
+        }
+        for o in t.gathers.iter().flatten() {
+            let d = self.objects.get(&o.object)?.dist2d(at);
+            if d > gather_area {
+                return None;
+            }
+            far = far.max(d);
+        }
+        // Objet à récolter ou à fabriquer : chaque objet à récolter (lui-même, ou un matériau) donné par un
+        // monstre au niveau de la compétence, présent dans la zone de la quête et pas trop fort ; chaque
+        // matériau à acheter vendu à `max` au plus du PNJ ; ce qu'il manque (compétences, recette, outils)
+        // possible, à `max` au plus du PNJ, et le tout payable.
+        let nd = self.needs(ctx, p, t);
+        if !nd.harvest.is_empty() || nd.recipe.is_some() {
+            let lv = collection_level(ctx, p).unwrap_or(1);
+            for item in &nd.harvest {
+                let mut best: Option<f64> = None;
+                for m in self.harvest_monsters(*item, lv) {
+                    if let Some((spawn, _)) = self.nearest_spawn(m, at).filter(|(s, slv)| s.dist2d(at) <= QUEST_AREA && *slv <= level + above) {
+                        best = Some(best.map_or(spawn.dist2d(at), |b| b.min(spawn.dist2d(at))));
+                    }
+                }
+                far = far.max(best?);
+            }
+            let mut gold = 0.0;
+            for (m, k) in &nd.buy {
+                let d = self.vendors.get(m)?.iter().map(|v| v.dist2d(at)).min_by(|a, b| a.total_cmp(b))?;
+                if d > max {
+                    return None;
+                }
+                gold += super::merchant::gold_price(ctx, *m)? as f64 * *k as f64 * PURCHASE_MARGIN;
+                far = far.max(d);
+            }
+            let prep = self.prep(ctx, p, at, t).ok()?;
+            if prep.is_some_and(|pr| pr.at.dist2d(at) > max) || (p.ch.money as f64) < gold + prep.map_or(0, |pr| pr.cost) as f64 {
+                return None;
+            }
+            return Some(far);
+        }
+        // Objet à acheter : un marchand à `max` au plus du PNJ, et de quoi le payer.
+        if let Some((item, n)) = t.item.filter(|(item, n)| !from_quest(t, *item, *n) && held(p, *item) < *n) {
+            let d = self.vendors.get(&item)?.iter().map(|v| v.dist2d(at)).min_by(|a, b| a.total_cmp(b))?;
+            let price = super::merchant::gold_price(ctx, item)?;
+            if d > max || (p.ch.money as f64) < n as f64 * price as f64 * PURCHASE_MARGIN {
+                return None;
+            }
+            far = far.max(d);
+        }
+        Some(far)
+    }
+
     /// Quête à proposer au personnage : chez le PNJ le plus proche (à `max` unités au plus) qui en donne une qu'il peut
     /// prendre, qu'un PNJ reprend à `max` au plus de lui ; chaque monstre demandé apparaît à `QUEST_AREA` au plus du
     /// PNJ et n'a pas plus de `above` niveaux de plus que le personnage (plus faible, il compte : début d'une suite de
     /// quêtes) ; chaque objet du monde où ramasser est à `QUEST_AREA` au plus du PNJ. À ce PNJ, la quête dont le plus
-    /// lointain de ces points est le plus proche.
+    /// lointain de ces points est le plus proche. Une quête personnelle qui convient passe avant : elle se prend sur
+    /// place.
     pub fn offer(&self, ctx: &WorldCtx, p: &Player, max: f64, above: i32) -> Option<QuestOffer> {
         let from = to_pos(p.ch.pos());
-        let (level, race, class) = (p.ch.level, p.factors.ftype[0] as i64, p.factors.ftype[2] as i64);
+        let mine = self.personal.iter().filter_map(|tid| Some((self.reach(ctx, p, from, max, above, ctx.quests.get(*tid)?)?, *tid)));
+        if let Some((_, id)) = mine.min_by(|a, b| a.0.total_cmp(&b.0)) {
+            return Some(QuestOffer { id, giver: from });
+        }
         let mut near: Vec<&Giver> = self.givers.iter().filter(|g| g.pos.dist2d(from) <= max).collect();
         near.sort_by(|a, b| a.pos.dist2d(from).total_cmp(&b.pos.dist2d(from)));
         for g in near {
@@ -528,66 +623,7 @@ impl QuestBoard {
                 .iter()
                 .filter(|tid| self.suitable.contains(tid))
                 .filter_map(|tid| ctx.quests.get(*tid))
-                .filter(|t| t.refusal(level, race, class, &p.quests).is_none())
-                .filter_map(|t| {
-                    let mut far = self.turn_in(ctx, t.tid, g.pos).map(|c| c.dist2d(g.pos)).filter(|d| *d <= max)?;
-                    for h in t.hunts.iter().flatten() {
-                        let (at, lv) = self.nearest_spawn(h.monster, g.pos)?;
-                        let d = at.dist2d(g.pos);
-                        if d > QUEST_AREA || lv > level + above {
-                            return None;
-                        }
-                        far = far.max(d);
-                    }
-                    for o in t.gathers.iter().flatten() {
-                        let d = self.objects.get(&o.object)?.dist2d(g.pos);
-                        if d > QUEST_AREA {
-                            return None;
-                        }
-                        far = far.max(d);
-                    }
-                    // Objet à récolter ou à fabriquer : chaque objet à récolter (lui-même, ou un matériau) donné par un
-                    // monstre au niveau de la compétence, présent dans la zone de la quête et pas trop fort ; chaque
-                    // matériau à acheter vendu à `max` au plus du PNJ ; ce qu'il manque (compétences, recette, outils)
-                    // possible, à `max` au plus du PNJ, et le tout payable.
-                    let nd = self.needs(ctx, p, t);
-                    if !nd.harvest.is_empty() || nd.recipe.is_some() {
-                        let lv = collection_level(ctx, p).unwrap_or(1);
-                        for item in &nd.harvest {
-                            let mut best: Option<f64> = None;
-                            for m in self.harvest_monsters(*item, lv) {
-                                if let Some((at, _)) = self.nearest_spawn(m, g.pos).filter(|(at, slv)| at.dist2d(g.pos) <= QUEST_AREA && *slv <= level + above) {
-                                    best = Some(best.map_or(at.dist2d(g.pos), |b| b.min(at.dist2d(g.pos))));
-                                }
-                            }
-                            far = far.max(best?);
-                        }
-                        let mut gold = 0.0;
-                        for (m, k) in &nd.buy {
-                            let d = self.vendors.get(m)?.iter().map(|v| v.dist2d(g.pos)).min_by(|a, b| a.total_cmp(b))?;
-                            if d > max {
-                                return None;
-                            }
-                            gold += super::merchant::gold_price(ctx, *m)? as f64 * *k as f64 * PURCHASE_MARGIN;
-                            far = far.max(d);
-                        }
-                        let prep = self.prep(ctx, p, g.pos, t).ok()?;
-                        if prep.is_some_and(|pr| pr.at.dist2d(g.pos) > max) || (p.ch.money as f64) < gold + prep.map_or(0, |pr| pr.cost) as f64 {
-                            return None;
-                        }
-                        return Some((far, t.tid));
-                    }
-                    // Objet à acheter : un marchand à `max` au plus du PNJ, et de quoi le payer.
-                    if let Some((item, n)) = t.item.filter(|(item, n)| !from_quest(t, *item, *n)) {
-                        let d = self.vendors.get(&item)?.iter().map(|v| v.dist2d(g.pos)).min_by(|a, b| a.total_cmp(b))?;
-                        let price = super::merchant::gold_price(ctx, item)?;
-                        if d > max || (p.ch.money as f64) < n as f64 * price as f64 * PURCHASE_MARGIN {
-                            return None;
-                        }
-                        far = far.max(d);
-                    }
-                    Some((far, t.tid))
-                })
+                .filter_map(|t| Some((self.reach(ctx, p, g.pos, max, above, t)?, t.tid)))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, id)) = best {
                 return Some(QuestOffer { id, giver: g.pos });
@@ -812,6 +848,18 @@ pub async fn act(world: &World, st: &mut WorldState, board: Option<&QuestBoard>,
     if step == Step::Abandon {
         q::on_packet(ctx, st, sid, &quest_packet(Fields::new(s).with(0, q::op::CANCEL).with(1, cid).with(4, tid))?).await?;
         info!("[archbot] {name} abandonne la quête « {qname} » (elle n'avançait pas)");
+        return Ok(());
+    }
+    // Quête personnelle : depuis le journal, sans PNJ.
+    if ctx.quests.get(tid).is_some_and(|t| t.self_quest) {
+        let done = step == Step::Complete;
+        if !done && p.quests.active(tid).is_some() {
+            return Ok(());
+        }
+        let ask = Fields::new(s).with(0, if done { q::op::COMPLETE } else { q::op::ACCEPT }).with(1, cid).with(4, tid);
+        q::on_packet(ctx, st, sid, &quest_packet(if done { ask.with(7, -1) } else { ask })?).await?;
+        let ok = st.players.get(&sid).is_some_and(|p| if done { p.quests.done.contains(&tid) } else { p.quests.active(tid).is_some() });
+        info!("[archbot] {name} {} la quête « {qname} » depuis son journal", match (done, ok) { (true, true) => "rend", (true, false) => "ne peut pas rendre", (false, true) => "prend", (false, false) => "ne peut pas prendre" });
         return Ok(());
     }
     let Some(source) = giver_near(ctx, st, board, sid, tid, step == Step::Accept) else {

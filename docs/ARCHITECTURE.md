@@ -289,8 +289,8 @@ niveau du porteur (`gear::ordinary_hit`, 1,8 point par niveau d'après la table 
 10 % de la valeur de ce que la pièce ôterait (`gear::worth_buying`) ; une pièce trouvée est portée au moindre gain. La
 même règle sert à porter le butin (`EquipUpgrades`) et à ne pas vendre une pièce
 meilleure. Pour chaque bot autonome, refait chaque minute : le marchand le plus proche qui en vend une
-payable avec la moitié de sa bourse (`Perception::gear`). `Action::BuyGear` rejoue la boutique (0x32) et achète au
-plus deux pièces, le plus grand gain de valeur d'abord, une par partie, sans deux pièces qui se gênent ni une partie pour
+payable avec la moitié de sa bourse, ou 80 % pour un emplacement encore vide (`gear::share`, `Perception::gear`). `Action::BuyGear` rejoue la boutique (0x32) et achète au
+plus quatre pièces, le plus grand gain de valeur d'abord, une par partie, sans deux pièces qui se gênent ni une partie pour
 laquelle le sac a déjà mieux ; `EquipUpgrades` les porte aussitôt, et l'ancienne pièce devient du butin à vendre.
 
 **Groupes de bots** (`ArchBot.BotParties`, `archcore/bot_parties.rs`, `archbot::party::form_parties`). Toutes les

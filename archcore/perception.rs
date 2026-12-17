@@ -2,7 +2,7 @@
 //! serveur tient, agresseurs réels des monstres, objets au sol et leur propriétaire, compétences apprises
 //! avec les valeurs de SKILL_CONST.
 
-use crate::world::{skills, WorldCtx, WorldState};
+use crate::world::{effects, skills, WorldCtx, WorldState};
 use archbot::world::{ActiveEffect, GroundItemView, MonsterView, PartyView, Perception, PlayerView, Pos, SelfView, SkillView, Terrain};
 use archbot::{BotConfig, ClassKind};
 use archcore_net::Vec3;
@@ -69,6 +69,16 @@ pub fn experience(needed: &[u64], level: i32, exp: u64) -> (u64, u64) {
 /// Effets durables portés (les passives exceptées), avec leur famille.
 fn effects(p: &crate::world::Player) -> Vec<ActiveEffect> {
     p.skills.effects.iter().filter(|e| e.ends_at.is_some()).map(|e| ActiveEffect { tid: e.tid, family: e.classify.0 }).collect()
+}
+
+/// Joueurs en vue à qui une purge de ces sortes (`effects::dispel`) retirerait un affaiblissement sans leur ôter de
+/// renforcement.
+fn cured_by(ctx: &WorldCtx, st: &WorldState, seen: &[PlayerView], kinds: u64) -> Vec<u32> {
+    let cured = |p: &crate::world::Player| {
+        let mut gone = p.skills.effects.iter().map(|e| (e, skills::hostile(&ctx.skills, e))).filter(|(e, h)| effects::dispels(e, kinds, *h)).map(|(_, h)| h).peekable();
+        gone.peek().is_some() && gone.all(|h| h)
+    };
+    seen.iter().filter(|v| !v.dead && st.by_cid.get(&v.id).and_then(|s| st.players.get(s)).is_some_and(cured)).map(|v| v.id).collect()
 }
 
 /// Renforcement : compétence amie (elle ne frappe pas d'ennemi) qui laisse un effet durable et réel (modificateurs,
@@ -217,6 +227,7 @@ pub fn build<'a>(ctx: &'a WorldCtx, st: &WorldState, sid: u32, home: Pos, master
             heals: !lv.heal.is_empty(),
             on_self: t.on_self(),
             on_friend: t.on_friend(),
+            cures: if t.on_friend() && lv.dispel != 0 { cured_by(ctx, st, &out.players, lv.dispel) } else { Vec::new() },
             party: t.party(),
             buff: buff(t, lv),
             area: lv.area_r,

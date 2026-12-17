@@ -346,6 +346,8 @@ pub struct SkillView {
     pub on_self: bool,
     /// Peut viser un autre joueur (soin ou renforcement d'un ami).
     pub on_friend: bool,
+    /// Purge : les alliés à qui elle retirerait un affaiblissement maintenant (et aucun renforcement).
+    pub cures: Vec<EntityId>,
     /// Compétence de groupe : touche aussi les membres du groupe à `area` unités du lanceur.
     pub party: bool,
     /// Renforcement : amie, laisse un effet durable (`duration_ms`).

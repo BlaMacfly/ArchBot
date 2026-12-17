@@ -8,7 +8,7 @@
 - **Marchands** : un bot autonome rachète des potions de vie (et de mana pour un lanceur de sorts) et vend son butin
   sans usage, rachète flèches ou carreaux s'il tire à l'arc ou à l'arbalète, et fait réparer son équipement porté usé
   chez un réparateur (forgeron, éleveur), et achète chez les marchands d'armes et d'armures les pièces qui valent
-  nettement mieux (10 % au moins) que celles qu'il porte (deux au plus par passage, la moitié de sa bourse au plus, un passage tous les quarts
+  nettement mieux (10 % au moins) que celles qu'il porte (quatre au plus par passage, la moitié de sa bourse au plus, 80 % pour un emplacement encore vide, un passage tous les quarts
   d'heure) ; il n'achète pas de parchemins. La valeur d'une pièce (`archbot::gear`) vient de tout ce
   que l'exemplaire apporte (modèle, renforcement, pierres et runes serties, options), avec des poids choisis pour
   ArchBot. Les options à déclenchement comptent à leur effet moyen, sans voir la défense des monstres ni les bonus
@@ -38,7 +38,9 @@
   le bot les réunit de nouveau. Un membre d'un groupe de bots suit son chef et ne prépare rien pendant le groupe. Le bot récolte au niveau de sa compétence (les objets des niveaux plus hauts viennent avec
   l'expérience de récolte) et garde les matériaux récoltés en trop comme du butin. Les 51 objets du monde qui donnent ou reprennent des
   quêtes (toutes de niveau 28 ou plus) servent comme les PNJ. Un bot
-  avancé recommence les suites à leur début (monstres faibles compris). Il choisit le PNJ le plus proche (à vol d'oiseau) qui en propose une de
+  avancé recommence les suites à leur début (monstres faibles compris). Les quêtes que le jeu propose sans PNJ
+  (`Self_Quest`, dans le journal du personnage) passent en premier ; celles qui n'ont pas de monstre à tuer ne sont prises
+  que si tout se fait à moins de 40 000 unités. Il choisit le PNJ le plus proche (à vol d'oiseau) qui en propose une de
   son niveau, prend la première récompense au choix, ne lit pas les dialogues et ne suit pas les quêtes à l'écran.
   Les compagnons n'en prennent pas.
 - **Pas de PvP, pas de montures, pas de guildes** pour les bots ; pas de parchemin de retour ni de téléportation hors
@@ -48,8 +50,9 @@
   objets de Gacha ramassés restent dans son sac. Seules les potions (`potion` du catalogue) sont bues.
 - **Soins et renforcements** : un bot soigne les membres de son groupe et le maître d'un compagnon, et entretient
   ses renforcements et les leurs, mais sans rôle (tank, soigneur) ni rotation : le soin du plus blessé d'abord, puis
-  l'attaque, puis les renforcements. Purges (Disentangle…), résurrection d'autrui et zones au sol amies ne sont pas
-  utilisées. Le soin d'un allié n'est vérifié qu'en monde simulé (le premier soin de groupe des données, Distribute,
+  l'attaque, puis les renforcements. Un allié étourdi ou ralenti est purgé par un bot qui connaît Disentangle (Hunter,
+  niveau 56 : testé dans le moteur seulement). La résurrection d'autrui (Redemption) n'est donnée à aucune classe par les
+  données ; les zones au sol amies ne sont pas utilisées. Le soin d'un allié n'est vérifié qu'en monde simulé (le premier soin de groupe des données, Distribute,
   est une compétence du Scion de niveau 8).
 - **Groupes de bots** : des bots autonomes proches (5 000 unités) et de niveaux voisins (3 niveaux d'écart au plus)
   forment des groupes de `BotPartySize` membres, des rôles variés d'abord, un tank pour chef s'il y en a un. Le chef
@@ -60,13 +63,14 @@
   `BotPartyMinutes` et un membre le quitte s'il n'a plus de potions ou de place dans son sac, ou s'il perd le chef de
   vue (mort, téléportation).
 - **Village de départ des DragonScion** : rien à chasser sur ce continent pour les niveaux 1 à 17. Les données d'origine
-  décrivent bien des monstres de niveau 1 à 10 pour ce village, mais sans leur position, et les quêtes de départ qui les
-  demandent ne peuvent pas être faites. Un vrai joueur DragonScion a le même problème. Le bot part par trois portails
+  décrivent bien des monstres de niveau 1 à 10 pour ce village, mais sans leur position, et les quêtes qui les
+  demandent ne peuvent pas être faites. Le bot fait les autres (présentation du village, premières compétences, armure,
+  marchand, forgeron) et s'achète une à trois pièces d'armure avant de partir. Un vrai joueur DragonScion a le même problème. Le bot part par trois portails
   gratuits vers la ville de Tulan, puis marche 140 000 à 200 000 unités : environ dix minutes sans combattre, au milieu de
   monstres souvent plus forts que lui. Mort en route, il ressuscite le plus souvent à Tulan et refait le trajet. Il
-  quitte son village après une quête ou deux, presque sans argent, avec ses armes de départ et peu d'armure, et trouve peu
-  d'équipement pour sa race ailleurs : il boit beaucoup plus de potions par victoire, gagne peu et meurt plus que les
-  autres. `ArchBot.Classes` permet de ne pas en créer.
+  trouve peu d'équipement pour sa race ailleurs, boit plus de potions par victoire, gagne peu et meurt plus que les
+  autres. En 30 min, quatre bots sur vingt font environ 80 % des victoires ; les autres sont encore en route ou meurent
+  en chemin. `ArchBot.Classes` permet de ne pas en créer.
 - **Longs trajets** : le chemin contourne le relief et, quand un détour existe, les monstres agressifs trop forts ; il
   traverse leur zone s'il n'y a pas d'autre passage. Leur zone est estimée (un rond autour du point d'apparition) : un
   bot de bas niveau peut encore être attaqué en route.
@@ -109,6 +113,5 @@
 
 - Recettes au-dessus du niveau 5 de compétence ; parchemins de destination fixe (« Tullan Passport »…), absents des
   boutiques et du butin.
-- Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.
+- Provocation par le tank et résurrection des alliés, si les données les accordent un jour à une classe.
 - Ordres compris en langage naturel (le pont Claude ne fait que répondre ; les ordres restent des mots exacts).
-- CPU du processus et mémoire dans `/bot stats`.
