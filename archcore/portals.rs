@@ -92,16 +92,14 @@ impl PortalNet {
     /// Itinéraires d'un bot (niveau, race, position) vers un terrain de chasse de son niveau : un premier portail à
     /// `WALK_TO_PORTAL` au plus, jusqu'à `MAX_PORTAL_HOPS` trajets (chaque portail suivant à `HOP_WALK` de l'arrivée
     /// précédente), une dernière arrivée lointaine, le terrain le plus proche de l'arrivée ; du moins long au plus
-    /// long, un par terrain. `wide` : la recherche élargie, et la
-    /// distance du terrain à l'arrivée au plus ; `money` : la bourse du bot (30 % de marge pour la taxe).
+    /// long, un par terrain. `wide` : la recherche élargie, qui donne le terrain le plus proche à pied
+    /// d'une arrivée, obstacles compris, et sa distance ; `money` : la bourse du bot (30 % de marge pour la taxe).
     #[allow(clippy::too_many_arguments)]
-    pub fn routes(&self, ctx: &WorldCtx, grounds: &Grounds, level: i32, below: i32, above: i32, race: i64, from: Pos, money: u64, wide: Option<f64>) -> Vec<PortalRoute> {
-        let (max_walk, max_landing, max_hops) = match wide {
-            Some(landing) => (WIDE_WALK, landing, MAX_PORTAL_HOPS),
-            None => (WALK_TO_PORTAL, LANDING_RADIUS, HOPS),
-        };
+    pub fn routes(&self, ctx: &WorldCtx, grounds: &Grounds, level: i32, below: i32, above: i32, race: i64, from: Pos, money: u64, mut wide: Option<&mut dyn FnMut(Pos) -> Option<(f64, Pos)>>) -> Vec<PortalRoute> {
+        let (max_walk, max_hops) = if wide.is_some() { (WIDE_WALK, MAX_PORTAL_HOPS) } else { (WALK_TO_PORTAL, HOPS) };
         let admits = |name: &str| ctx.portals.points.get(name).is_some_and(|p| p.admits(race));
-        let ok = |e: &Edge| (wide.is_some() || !e.pvp) && admits(&e.from) && admits(&e.to);
+        let far = wide.is_some();
+        let ok = |e: &Edge| (far || !e.pvp) && admits(&e.from) && admits(&e.to);
         // Plus courts chemins (marche + pénalité par trajet), couche par couche : chaque trajet n'est gardé qu'à son
         // meilleur coût, avec les trajets qui y mènent.
         let mut best: HashMap<usize, (f64, Vec<usize>)> = HashMap::new();
@@ -137,18 +135,21 @@ impl PortalNet {
                 }
             }
         }
-        let mut near_landing: HashMap<u32, Option<Pos>> = HashMap::new();
+        let mut near_landing: HashMap<u32, Option<(f64, Pos)>> = HashMap::new();
         let mut out: Vec<(f64, PortalRoute)> = Vec::new();
         for (i, (cost, path)) in &best {
             let e = &self.edges[*i];
             if e.pvp_landing || e.landing.dist2d(from) <= MIN_JUMP {
                 continue;
             }
-            let ground = *near_landing.entry(e.to_id).or_insert_with(|| grounds.for_level(level, below, above, e.landing, max_landing).first().copied());
-            let Some(ground) = ground else { continue };
+            let found = *near_landing.entry(e.to_id).or_insert_with(|| match &mut wide {
+                Some(nearest) => nearest(e.landing),
+                None => grounds.for_level(level, below, above, e.landing, LANDING_RADIUS).first().map(|g| (g.dist2d(e.landing), *g)),
+            });
+            let Some((on_foot, ground)) = found else { continue };
             let hops: Vec<PortalHop> = path.iter().map(|&k| &self.edges[k]).map(|h| PortalHop { id: h.to_id, depart: h.depart, landing: h.landing, fee: h.fee }).collect();
             if let Some(r) = PortalRoute::chain(&hops, ground).filter(|r| money >= r.fee + r.fee * 3 / 10) {
-                out.push((cost + e.landing.dist2d(ground), r));
+                out.push((cost + on_foot, PortalRoute { on_foot, ..r }));
             }
         }
         out.sort_by(|a, b| a.0.total_cmp(&b.0));

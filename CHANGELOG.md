@@ -1,5 +1,20 @@
 # Journal des versions
 
+## Non publié — 2026-12-17 (bots DragonScion)
+
+- **Vraie distance de marche** : la recherche élargie mesurait les terrains à vol d'oiseau. Un bot arrivait dans une ville
+  dont le terrain « à 170 000 unités » en demandait plus de 900 000 à pied, y renonçait, puis repartait dans une autre. Elle
+  compte maintenant la marche, obstacles contournés, et va jusqu'à cinq fois `ArchBot.MaxTravelUnits`. Les distances sont
+  calculées dans un fil à part : le serveur ne les attend pas.
+- **Créatures de siège** : les catapultes et camps de siège, absents hors des sièges, ne comptent plus comme terrain de
+  chasse ni comme danger. Un DragonScion tournait depuis cinq heures entre cinq de ces terrains, sans un monstre.
+- **Terrain vide** : un terrain où aucune proie ne se montre est écarté dix minutes ; avant, deux terrains vides se
+  renvoyaient le bot sans fin.
+- **Longs trajets** : 150 000 cases explorées au plus au lieu de 60 000 ; des bots de niveau 1 et 2 renonçaient à un trajet
+  qui existait.
+- Ces bots vont maintenant au bon endroit, mais restent faibles, faute d'équipement : voir docs/TESTS.md.
+- Tests : 123 tests ArchBot (`terrains_vides_ecartes`), 424 tests ArchCore (`marche_reelle`).
+
 ## Non publié — 2026-12-17 (options à déclenchement)
 
 - **Valeur de l'équipement** : les options à déclenchement comptent, à leur effet moyen en combat. Coup critique et

@@ -154,7 +154,7 @@ pub fn find_path(terrain: &dyn Terrain, from: Pos, to: Pos, max_nodes: usize) ->
 }
 
 /// Nœuds explorés au plus pour un long trajet (une recherche par voyage).
-pub const ROUTE_MAX_NODES: usize = 60_000;
+pub const ROUTE_MAX_NODES: usize = 150_000;
 /// Cellules entre deux étapes d'un long trajet.
 const ROUTE_STEP: usize = 15;
 /// Une cellule gardée par des monstres trop forts compte comme autant de cellules.

@@ -24,6 +24,9 @@ use std::time::{Duration, Instant};
 const DANGER_BELOW: f64 = 0.8;
 /// Explorations de suite sans proie au bout desquelles un bot cherche un terrain plus loin, même si des proches existent.
 const LOST_AFTER: u32 = 10;
+/// Terrains de chasse cherchés à nouveau au bout de ce temps, ou plus tôt si des distances étaient encore en calcul.
+const SEARCH_EVERY: Duration = Duration::from_secs(60);
+const SEARCH_RETRY: Duration = Duration::from_secs(2);
 /// Entre deux remises à zéro automatiques.
 const RESET_EVERY: Duration = Duration::from_secs(60);
 /// Attente au plus avant de faire sortir un bot en combat ou mort quand la population visée baisse.
@@ -94,8 +97,10 @@ pub struct Manager {
     pub bot_parties: super::bot_parties::BotParties,
     tick: u64,
     /// Terrains de chasse du monde, calculés au premier tour (les monstres sont alors chargés).
-    grounds: Option<grounds::Grounds>,
+    grounds: Option<std::sync::Arc<grounds::Grounds>>,
     threats: Option<std::sync::Arc<grounds::Threats>>,
+    /// Distances à pied déjà calculées (recherche élargie).
+    walks: grounds::Walks,
     /// Marchands qui vendent des potions, recensés au premier tour.
     merchants: Option<merchant::Merchants>,
     /// Réparateurs, recensés au premier tour.
@@ -129,6 +134,7 @@ impl Manager {
             tick: 0,
             grounds: None,
             threats: None,
+            walks: Default::default(),
             merchants: None,
             repairers: None,
             gear_shops: None,
@@ -312,7 +318,7 @@ impl Manager {
     }
 
     /// Un tour de la boucle d'IA.
-    pub async fn tick(&mut self, world: &World, st: &mut WorldState) {
+    pub async fn tick(&mut self, world: &std::sync::Arc<World>, st: &mut WorldState) {
         let started = Instant::now();
         let now = started;
         self.tick += 1;
@@ -426,7 +432,7 @@ impl Manager {
         if self.cfg.hunting_grounds && self.grounds.is_none() {
             let g = grounds::Grounds::build(&world.ctx, st);
             info!("[archbot] {} terrain(s) de chasse tirés des points d'apparition des monstres", g.list.len());
-            self.grounds = Some(g);
+            self.grounds = Some(std::sync::Arc::new(g));
             let t = grounds::Threats::build(st);
             info!("[archbot] {} segment(s) gardés par des monstres qui attaquent d'eux-mêmes", t.len());
             self.threats = Some(std::sync::Arc::new(t));
@@ -502,7 +508,7 @@ impl Manager {
             }
             // Terrains de chasse de son niveau (bots autonomes), refaits à chaque niveau gagné et chaque minute.
             if let (Some(e), Some(pl)) = (self.bots.get_mut(&sid), st.players.get(&sid)) {
-                if master.is_none() && e.grounds_for.is_none_or(|(lv, at)| lv != pl.ch.level || now.duration_since(at) >= Duration::from_secs(60)) {
+                if master.is_none() && e.grounds_for.is_none_or(|(lv, at)| lv != pl.ch.level || now.duration_since(at) >= SEARCH_EVERY) {
                     // Fenêtre de niveau selon la prudence du bot : plus basse après des morts.
                     let (below, above) = e.brain.caution().level_window(&self.cfg);
                     if let Some(g) = &self.grounds {
@@ -513,22 +519,37 @@ impl Manager {
                     e.gear = self.gear_shops.as_ref().and_then(|g| g.for_player(&world.ctx, pl, self.cfg.max_travel_units));
                     let here = perception::to_pos(pl.ch.pos());
                     let far = self.cfg.max_travel_units * archbot::world::FAR_TRAVEL;
-                    let routes = |wide: Option<f64>| match (&self.portals, &self.grounds) {
+                    let routes = |wide: Option<&mut dyn FnMut(Pos) -> Option<(f64, Pos)>>| match (&self.portals, &self.grounds) {
                         (Some(n), Some(g)) => n.routes(&world.ctx, g, pl.ch.level, below, above, pl.factors.ftype[0] as i64, here, pl.ch.money, wide),
                         _ => Vec::new(),
                     };
                     e.portal_routes = routes(None);
+                    let mut retry = false;
                     // Rien à sa mesure par ici, ou rien de ce qui est proposé ne l'a mené à une proie : plus loin.
                     e.lost = e.grounds.is_empty();
                     let nothing = e.lost && e.portal_routes.is_empty();
-                    if nothing || e.portal_routes.is_empty() && e.brain.dry() >= LOST_AFTER {
-                        if let Some(g) = self.grounds.as_ref().filter(|_| nothing) {
-                            e.grounds = g.for_level(pl.ch.level, below, above, here, far);
+                    // Déjà en route : la recherche, plus longue, attend l'arrivée.
+                    let under_way = e.brain.travel().is_some() || e.brain.portal().is_some();
+                    if !under_way && (nothing || e.portal_routes.is_empty() && e.brain.dry() >= LOST_AFTER) {
+                        let (mut waiting, level, walks) = (false, pl.ch.level, &mut self.walks);
+                        let mut near = |from: Pos| {
+                            let (g, w) = (self.grounds.as_ref()?, world.clone());
+                            let v = walks.for_level(g, level, below, above, from, far, move |x, z| w.ctx.map.is_blocked(x, z));
+                            waiting |= v.is_none();
+                            v
+                        };
+                        let on_foot = if nothing { near(here) } else { None };
+                        let by_portal = routes(Some(&mut |from| near(from)?.first().copied()));
+                        // Distances encore en calcul : rien n'est proposé avant de pouvoir comparer.
+                        if waiting {
+                            retry = true;
+                        } else {
+                            e.grounds.extend(on_foot.into_iter().flatten().map(|(_, p)| p));
+                            e.portal_routes = by_portal;
                         }
-                        e.portal_routes = routes(Some(far));
                     }
                     e.quest_offer = self.quests.as_ref().and_then(|b| b.offer(&world.ctx, pl, self.cfg.max_travel_units, above));
-                    e.grounds_for = Some((pl.ch.level, now));
+                    e.grounds_for = Some((pl.ch.level, if retry { now.checked_sub(SEARCH_EVERY - SEARCH_RETRY).unwrap_or(now) } else { now }));
                     searched = true;
                 }
             }

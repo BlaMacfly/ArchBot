@@ -1280,3 +1280,24 @@ fn fuites_repetees_terrain_quitte() {
     assert!(naive.camp().is_some_and(|c| c.dist2d(calm) > 30_000.0), "sans la leçon, il reste : {:?}", naive.camp());
     assert!(brain.stats.kills > 5 * naive.stats.kills.max(1), "{} contre {}", brain.stats.kills, naive.stats.kills);
 }
+
+/// Terrains vides : deux terrains proches où rien n'apparaît, un bon plus loin. Le bot écarte les vides au lieu d'aller de
+/// l'un à l'autre, et chasse sur le troisième.
+#[test]
+fn terrains_vides_ecartes() {
+    let (a, b, good) = (Pos::new(8000.0, 0.0, 0.0), Pos::new(17_000.0, 0.0, 0.0), Pos::new(40_000.0, 0.0, 0.0));
+    let mut me = warrior(5, Pos::new(0.0, 0.0, 0.0));
+    me.level = 5;
+    let mut sim = Sim::new(me);
+    sim.scan_radius = Some(4000.0);
+    sim.respawn_secs = Some(10.0);
+    for i in 0..6u32 {
+        sim.mobs.push(Mob::new(0x5000_0400 + i, Pos::new(good.x + 400.0 * i as f32, 0.0, 0.0), 4, 60, 3));
+    }
+    sim.hunting_grounds = vec![a, b, good];
+    let mut brain = Brain::new(61);
+    sim.run(&mut brain, &cfg(), 1200.0, 0.5);
+    assert!(brain.stats.kills >= 5, "{:?}", brain.stats);
+    assert_eq!(brain.stats.empty_grounds, 2, "{:?}", brain.stats);
+    assert!(brain.camp().is_some_and(|c| c.dist2d(good) <= 5000.0), "{:?}", brain.camp());
+}

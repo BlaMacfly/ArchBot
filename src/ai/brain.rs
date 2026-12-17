@@ -81,6 +81,8 @@ pub struct BrainStats {
     pub ways_out: u32,
     /// Départs vers un terrain de chasse de son niveau (voir `ArchBot.HuntingGrounds`).
     pub relocations: u32,
+    /// Terrains proposés quittés sans y avoir vu de proie.
+    pub empty_grounds: u32,
     /// Trajets en portail réussis.
     pub portal_trips: u32,
     /// Téléportations par parchemin réussies (retour au village, aller-retour, retour à l'endroit quitté).
@@ -222,6 +224,8 @@ pub struct Brain {
     attack_order: bool,
     /// Terrain de chasse trouvé (dernier monstre tué) : centre de l'exploration à la place du point d'ancrage.
     camp: Option<Pos>,
+    /// Arrivé sur un terrain proposé, le bot n'y a encore vu aucune proie à sa mesure.
+    camp_empty: bool,
     /// Facteur du rayon d'exploration : grandit tant que les explorations ne croisent aucun monstre éligible
     /// (un village est sûr, il faut s'en éloigner pour chasser), retombe quand on en trouve.
     explore_scale: f64,
@@ -350,6 +354,7 @@ impl Brain {
             flee_point: None,
             attack_order: false,
             camp: None,
+            camp_empty: false,
             explore_scale: 1.0,
             dry: 0,
             travel: None,
@@ -1068,6 +1073,7 @@ impl Brain {
             }
         };
         if let Some(t) = pick {
+            self.camp_empty = false;
             self.target = Some(t);
             self.target_hp = (p.monster(t).map(|m| m.hp).unwrap_or(0), Some(now));
         }
@@ -1342,6 +1348,7 @@ impl Brain {
                     let bl = self.blacklisted();
                     let prey_here = p.monsters.iter().any(|m| targeting::eligible(&p.me, m, cfg, &bl));
                     if prey_here {
+                        self.camp_empty = false;
                         self.explore_scale = 1.0;
                         self.dry = 0;
                     } else {
@@ -1431,6 +1438,7 @@ impl Brain {
         if let Some(t) = self.travel {
             if t.dist2d(p.me.pos) <= cfg.explore_radius.max(1500.0) {
                 self.camp = Some(t);
+                self.camp_empty = true;
                 self.explore_scale = 1.0;
                 self.travel = None;
                 self.travel_fails = 0;
@@ -1450,6 +1458,12 @@ impl Brain {
             self.stats.relocations += 1;
             return self.next_leg(p, cfg, a);
         } else if cfg.hunting_grounds && self.dry >= RELOCATE_AFTER {
+            // Terrain proposé où rien ne s'est montré : écarté un moment, sinon deux terrains vides se renverraient le bot
+            // sans fin.
+            if let Some(c) = self.camp.filter(|_| std::mem::take(&mut self.camp_empty)) {
+                self.refused.push((c, p.now + REFUSE_GROUND_FOR, 0.0));
+                self.stats.empty_grounds += 1;
+            }
             // Plus de proie à sa mesure ici (village sûr, bot qui a monté de niveau) : un terrain de son niveau.
             match self.choose_ground(p, cfg) {
                 Some(Route::Walk(g)) => {

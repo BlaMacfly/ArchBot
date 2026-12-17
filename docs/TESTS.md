@@ -301,6 +301,27 @@ continent humain ; pendant l'essai, deux d'entre eux gagnent deux combats chacun
 potions et restent fragiles : 6 des 7 morts sont les leurs. 0 erreur ; `sim bots` 18/18 ; 423 tests ArchCore, 119 tests
 ArchBot.
 
+Bots DragonScion (17 décembre 2026), 30 min par passe. « Intermédiaire » : même règle de distance, calculée dans le tour
+d'IA et avec 60 000 cases par trajet au lieu de 150 000.
+
+| Jeu de bots | Version | Victoires | Morts | Recherche la plus longue |
+|---|---|---|---|---|
+| 20 DragonScion, niveaux 1 à 10 | avant | 36 | 19 | 33 ms |
+| 20 DragonScion, niveaux 1 à 10 | intermédiaire | 157 | 18 | 628 ms |
+| 20 DragonScion, niveaux 1 à 10 | ce lot | 39 | 34 | 6,5 ms |
+| 20 bots de toutes races, dont 4 DragonScion | avant (trois lots) | 1767 | 7 | 18 ms |
+| 20 bots de toutes races, dont 4 DragonScion | ce lot | 2089 | 5 | 5,6 ms |
+
+Sur une population de DragonScion seuls, le gain n'est donc **pas démontré** : les 157 victoires de la passe intermédiaire
+viennent surtout de quatre bots, et la passe suivante retombe au niveau d'avant. Les bots vont maintenant au bon endroit
+(par Tulan), mais plus de la moitié des morts ont lieu en route. Dans la population ordinaire, les quatre DragonScion font
+21 victoires et 3 morts, contre 4 victoires et 6 morts.
+
+Ils perdent leurs combats par manque d'équipement : au niveau 9-10, environ 3,5 potions par victoire, contre moins de 0,1
+pour les autres bots. Ils portent leurs armes de départ et peu ou pas d'armure, et ce que donnent les monstres du continent
+humain n'est en général pas pour eux. La recherche de trajet (150 000 cases au plus) prend jusqu'à 129 ms, une fois par voyage.
+0 erreur ; `sim bots` 18/18 ; 424 tests ArchCore, 123 tests ArchBot.
+
 Options à déclenchement (17 décembre 2026) : essai dirigé, Thaecy (arc, niveau 9) a dans son sac des Shadow Bracers
 aux options différentes des siennes (vitesse d'attaque +4 %). La version d'avant ne change rien ; la
 nouvelle lui fait porter celles qui ont 12 % de chance de changer un coup reçu en PV (+13,6). Un arc qui blesse (8 % de

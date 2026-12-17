@@ -141,7 +141,7 @@ plus forts que de proies ; le point proposé est un point d'apparition sur sol p
 trois explorations de suite sans proie de sa fenêtre (village sûr, bot qui a monté de niveau), le cerveau part vers
 le premier terrain au-delà de son rayon d'exploration, par étapes de 8000 unités au plus (chacune planifiée par
 l'A\*) ; à l'arrivée, le terrain devient son centre de chasse. Au-delà de 8000 unités, le trajet entier est cherché au
-départ (`pathfinding::route` : A\* à heuristique pondérée, 60 000 nœuds au plus) et suivi par étapes de 15 cases, pour
+départ (`pathfinding::route` : A\* à heuristique pondérée, 150 000 nœuds au plus) et suivi par étapes de 15 cases, pour
 contourner le relief. Une case où se promènent ou frappent des monstres agressifs trop forts pour le bot
 (`Terrain::threatened`, recensés par `grounds::Threats` : rayon de promenade plus portée d'attaque autour de leur point
 d'apparition) coûte `THREAT_COST` fois plus cher : le trajet fait un détour quand il en existe un, et passe quand même
@@ -151,11 +151,21 @@ Trois étapes sans chemin ou bloquées : le terrain est
 écarté dix minutes et le bot chasse là où il est. Chaque départ est écrit au journal et compté dans `/bot stats`.
 
 **Recherche élargie.** Quand aucun terrain ne convient à `MaxTravelUnits` ni par portail, ou au bout de dix explorations
-sans proie et sans itinéraire par portail, l'adaptateur cherche plus loin : terrains jusqu'à quatre fois `MaxTravelUnits`
-(`FAR_TRAVEL`), premier portail à 60 000 unités au plus, six trajets au plus (`MAX_PORTAL_HOPS`), en passant au besoin par
+sans proie et sans itinéraire par portail, l'adaptateur cherche plus loin : terrains jusqu'à cinq fois `MaxTravelUnits`
+(`FAR_TRAVEL`) **à pied, obstacles contournés**, premier portail à 60 000 unités au plus, six trajets au plus (`MAX_PORTAL_HOPS`), en passant au besoin par
 une zone de combat entre joueurs, jamais choisie comme arrivée. C'est la sortie du continent des DragonScion (aucun
 monstre attaquable des niveaux 2 à 17) : village de départ, Stol, arène de guilde, puis une grande ville, sans rien
 payer. Un groupe de bots dont le chef n'a aucun terrain à pied se sépare, puisque son chef ne prend pas de portail.
+
+Ces distances viennent d'un parcours de la carte des segments depuis l'arrivée de chaque portail (`grounds::Walks`). Un
+parcours prend plus de cent millisecondes : il se fait dans un fil à part, quatre à la fois au plus, une seule fois par
+départ (cases de 2000 unités, 200 gardées ; le relief ne change pas). Tant qu'une distance manque, rien n'est proposé et la
+recherche est refaite deux secondes plus tard. Un bot déjà en route n'en lance pas. `PortalRoute::on_foot` porte la
+distance jusqu'au cerveau, qui compare ainsi de vraies longueurs.
+
+**Terrains sans proie.** Les créatures de siège (`monster_spawn.siege_war`), absentes hors des sièges, ne comptent ni comme
+terrain ni comme danger. Par sécurité, un terrain proposé où aucune proie ne s'est montrée avant le départ suivant est
+écarté dix minutes (`BrainStats::empty_grounds`).
 
 **Soutien** (`ArchBot.HealAllies`, `ArchBot.Buffs`, `src/combat/support.rs`). L'adaptateur décrit chaque compétence
 apprise : soin (`point.hp`, `percent.hp`), « sur un ami » (dizaines du champ `target`), de groupe (zone 303, rayon

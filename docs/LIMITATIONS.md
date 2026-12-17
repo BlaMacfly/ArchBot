@@ -59,9 +59,14 @@
   personnage ne possède Provoke dans les données), et un groupe sans tank combat comme avant. Un groupe dure
   `BotPartyMinutes` et un membre le quitte s'il n'a plus de potions ou de place dans son sac, ou s'il perd le chef de
   vue (mort, téléportation).
-- **Village de départ des DragonScion** : rien à chasser sur ce continent pour les niveaux 2 à 17. Le bot part par des
-  portails gratuits vers une grande ville, puis marche 80 000 à 170 000 unités : plusieurs minutes sans combattre. Il
-  arrive sans argent ni réserve de potions : il gagne peu et meurt plus que les autres.
+- **Village de départ des DragonScion** : rien à chasser sur ce continent pour les niveaux 1 à 17. Les données d'origine
+  décrivent bien des monstres de niveau 1 à 10 pour ce village, mais sans leur position, et les quêtes de départ qui les
+  demandent ne peuvent pas être faites. Un vrai joueur DragonScion a le même problème. Le bot part par trois portails
+  gratuits vers la ville de Tulan, puis marche 140 000 à 200 000 unités : environ dix minutes sans combattre, au milieu de
+  monstres souvent plus forts que lui. Mort en route, il ressuscite le plus souvent à Tulan et refait le trajet. Il
+  quitte son village après une quête ou deux, presque sans argent, avec ses armes de départ et peu d'armure, et trouve peu
+  d'équipement pour sa race ailleurs : il boit beaucoup plus de potions par victoire, gagne peu et meurt plus que les
+  autres. `ArchBot.Classes` permet de ne pas en créer.
 - **Longs trajets** : le chemin contourne le relief et, quand un détour existe, les monstres agressifs trop forts ; il
   traverse leur zone s'il n'y a pas d'autre passage. Leur zone est estimée (un rond autour du point d'apparition) : un
   bot de bas niveau peut encore être attaqué en route.

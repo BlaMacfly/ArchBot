@@ -466,9 +466,9 @@ pub struct QuestOffer {
 pub const MAX_PORTAL_HOPS: usize = 6;
 
 /// Recherche élargie : quand rien ne convient à `ArchBot.MaxTravelUnits`, l'hôte propose des terrains de chasse jusqu'à
-/// autant de fois cette distance (200 000 unités par défaut : sept minutes de marche, ce qui sépare les grandes villes
+/// autant de fois cette distance (250 000 unités par défaut : huit minutes de marche, ce qui sépare les grandes villes
 /// des zones de bas niveau).
-pub const FAR_TRAVEL: f64 = 4.0;
+pub const FAR_TRAVEL: f64 = 5.0;
 
 /// Un trajet en portail : l'aborder en `depart`, arriver autour de `landing`, pour `fee` pièces sans la taxe. `id` :
 /// le trajet pour l'hôte.
@@ -492,6 +492,8 @@ pub struct PortalRoute {
     pub ground: Pos,
     pub fee: u64,
     pub then: [Option<PortalHop>; MAX_PORTAL_HOPS - 1],
+    /// Marche de la dernière arrivée au terrain, obstacles contournés, si l'hôte la connaît (0 sinon : à vol d'oiseau).
+    pub on_foot: f64,
 }
 
 impl PortalRoute {
@@ -505,7 +507,7 @@ impl PortalRoute {
         for (slot, h) in then.iter_mut().zip(rest) {
             *slot = Some(*h);
         }
-        Some(PortalRoute { id: first.id, depart: first.depart, landing: first.landing, ground, fee: hops.iter().map(|h| h.fee).sum(), then })
+        Some(PortalRoute { id: first.id, depart: first.depart, landing: first.landing, ground, fee: hops.iter().map(|h| h.fee).sum(), then, on_foot: 0.0 })
     }
 
     /// Trajets de l'itinéraire, dans l'ordre (le premier compris).
@@ -517,7 +519,7 @@ impl PortalRoute {
     /// Ce qui reste de l'itinéraire une fois le premier trajet fait ; `None` s'il n'y en avait qu'un.
     pub fn next_leg(&self) -> Option<Self> {
         let hops = self.hops();
-        (hops.len() > 1).then(|| Self::chain(&hops[1..], self.ground)).flatten()
+        (hops.len() > 1).then(|| Self::chain(&hops[1..], self.ground)).flatten().map(|r| PortalRoute { on_foot: self.on_foot, ..r })
     }
 
     /// Longueur à pied depuis `from` : jusqu'au premier portail, d'une arrivée au portail suivant, puis de la dernière
@@ -528,7 +530,7 @@ impl PortalRoute {
         for w in hops.windows(2) {
             d += w[0].landing.dist2d(w[1].depart);
         }
-        d + hops.last().map_or(self.landing, |h| h.landing).dist2d(self.ground)
+        d + hops.last().map_or(self.landing, |h| h.landing).dist2d(self.ground).max(self.on_foot)
     }
 }
 
@@ -720,6 +722,10 @@ mod tests {
         let n = r.next_leg().unwrap();
         assert_eq!((n.id, n.fee, n.hops().len(), n.ground), (2, 40, 1, ground));
         assert!(n.next_leg().is_none());
+        // Marche réelle connue : elle compte à la place du vol d'oiseau, et suit l'itinéraire.
+        let detour = PortalRoute { on_foot: 9000.0, ..r };
+        assert_eq!(detour.walk(Pos::new(0.0, 0.0, 0.0)), 1000.0 + 2000.0 + 9000.0);
+        assert_eq!(detour.next_leg().unwrap().on_foot, 9000.0);
         assert!(PortalRoute::chain(&[], ground).is_none());
         assert!(PortalRoute::chain(&[a; MAX_PORTAL_HOPS + 1], ground).is_none() && PortalRoute::chain(&[a; MAX_PORTAL_HOPS], ground).is_some(), "trop de trajets");
         // Un itinéraire d'un seul trajet, écrit à la main, garde son prix.
