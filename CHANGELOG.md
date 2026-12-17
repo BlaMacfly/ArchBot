@@ -1,5 +1,13 @@
 # Journal des versions
 
+## Non publié — 2026-12-17 (fuites répétées)
+
+- **Un bot retient ses fuites** (`ArchBot.LearnFromDeaths`) : trois fuites au même endroit en vingt minutes, sans cinq
+  victoires de suite entre-temps, valent une mort. Il évite l'endroit, choisit un autre terrain et baisse d'un cran le
+  niveau de ses proies. Avant, un bot qui fuyait sans mourir retournait sans fin au même terrain trop dur. Une fuite en
+  route, pendant une course ou faute de munitions ne compte pas.
+- Tests : 121 tests ArchBot (`fuites_repetees_comme_une_mort`, `fuites_repetees_terrain_quitte`).
+
 ## Non publié — 2026-12-16 (bots sans terrain de chasse)
 
 - **Recherche élargie** : un bot à qui aucun terrain de son niveau ne convenait errait sans combattre. Il cherche

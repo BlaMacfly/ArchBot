@@ -284,6 +284,11 @@ continent humain ; pendant l'essai, deux d'entre eux gagnent deux combats chacun
 potions et restent fragiles : 6 des 7 morts sont les leurs. 0 erreur ; `sim bots` 18/18 ; 423 tests ArchCore, 119 tests
 ArchBot.
 
+Fuites répétées (17 décembre 2026) : en monde simulé, un bot entre deux monstres trop durs et un faible part après trois
+fuites, sans mourir, et gagne 119 combats en 30 min ; le même sans `LearnFromDeaths` reste là et en gagne un. Sur le serveur, la règle ne s'est pas déclenchée en deux essais de
+30 min (20 bots chacun, l'un dans la zone la plus dure) : aucun bot n'y a fui trois fois au même endroit sans gagner
+entre-temps. Elle n'a donc rien dérangé, mais son effet n'est vu qu'en simulation.
+
 Prudence et bots enfermés (16 décembre 2026) : mêmes bots de départ (copie d'une vraie population), même durée (30 min),
 une seule passe par version, donc des ordres de grandeur.
 

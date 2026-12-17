@@ -61,6 +61,7 @@ pub struct BotEntry {
     /// Départs vers un terrain de chasse déjà annoncés au journal, passages chez le marchand déjà comptés.
     pub relocations_seen: u32,
     pub ways_out_seen: u32,
+    pub grounds_left_seen: u32,
     pub shops_seen: u32,
     pub repairs_seen: u32,
     pub portal_trips_seen: u32,
@@ -219,7 +220,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), lost: false, quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, ways_out_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), lost: false, quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, ways_out_seen: 0, grounds_left_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -592,6 +593,10 @@ impl Manager {
                 if s.shop_visits > e.shops_seen {
                     self.metrics.shop_visits += (s.shop_visits - e.shops_seen) as u64;
                     e.shops_seen = s.shop_visits;
+                }
+                if s.grounds_left > e.grounds_left_seen {
+                    e.grounds_left_seen = s.grounds_left;
+                    info!("[archbot] {} fuit trop souvent ici : endroit évité, prudence {}", e.name, e.brain.caution().notch());
                 }
                 if s.ways_out > e.ways_out_seen {
                     e.ways_out_seen = s.ways_out;

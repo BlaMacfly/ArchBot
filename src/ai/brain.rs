@@ -72,6 +72,8 @@ pub struct BrainStats {
     pub kills: u32,
     pub deaths: u32,
     pub flees: u32,
+    /// Terrains quittés après des fuites répétées.
+    pub grounds_left: u32,
     pub loots: u32,
     pub explorations: u32,
     pub stuck: u32,
@@ -733,6 +735,14 @@ impl Brain {
         if losing || survival::should_flee(&p.me, &threat, cfg) {
             self.enter(BotState::Fleeing, now, if p.me.ammo == Some(0) { "no ammo" } else if losing { "losing" } else { "low hp" });
             self.stats.flees += 1;
+            // Fuites répétées d'un terrain trop dur : retenues comme une mort. En route vers ailleurs, ou sans munition,
+            // ce n'est pas le terrain qui est en cause.
+            let hunting = matches!(self.mode, Mode::Autonomous) && self.travel.is_none() && self.portal.is_none() && self.errand.is_none() && p.me.ammo != Some(0);
+            if cfg.learn_from_deaths && hunting && self.caution.fled(p.me.pos, now) {
+                self.stats.grounds_left += 1;
+                self.leave_avoided(now);
+                self.dry = RELOCATE_AFTER;
+            }
             self.target = None;
             self.nav.clear();
             self.flee_point = None;
@@ -916,13 +926,18 @@ impl Brain {
         if !matches!(self.mode, Mode::Autonomous) {
             return;
         }
-        if self.camp.is_some_and(|c| self.caution.avoids(c, now)) {
-            self.camp = None;
-            self.dry = RELOCATE_AFTER;
-        }
+        self.leave_avoided(now);
         // Mort en route : cette destination est écartée aussi.
         if let Some(t) = self.travel.take().or(self.portal.take().map(|r| r.ground)) {
             self.refused.push((t, now + REFUSE_GROUND_FOR, 0.0));
+            self.dry = RELOCATE_AFTER;
+        }
+    }
+
+    /// Son terrain de chasse est devenu un lieu à éviter : il en cherche un autre.
+    fn leave_avoided(&mut self, now: Instant) {
+        if self.camp.is_some_and(|c| self.caution.avoids(c, now)) {
+            self.camp = None;
             self.dry = RELOCATE_AFTER;
         }
     }

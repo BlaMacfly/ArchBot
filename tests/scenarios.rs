@@ -1248,3 +1248,35 @@ fn meute_trop_nombreuse_laissee() {
     assert!(sim.mobs.iter().filter(|m| m.pos.dist2d(deadly) < 3000.0).all(|m| m.hp == m.hp_max || !m.aggro.is_empty()), "la meute n'est pas attaquée");
     assert!(brain.stats.kills >= 5, "{:?}", brain.stats);
 }
+
+/// Fuites répétées : un terrain trop dur, dont le bot s'échappe à chaque fois, est quitté pour un autre ; sans
+/// `ArchBot.LearnFromDeaths`, il y retourne sans cesse.
+#[test]
+fn fuites_repetees_terrain_quitte() {
+    let (hard, calm) = (Pos::new(1500.0, 0.0, 0.0), Pos::new(-40_000.0, 0.0, 0.0));
+    let play = |learn: bool| {
+        let mut me = warrior(20, Pos::new(0.0, 0.0, 0.0));
+        me.home = Pos::new(-6000.0, 0.0, 0.0);
+        me.level = 20;
+        let mut sim = Sim::new(me);
+        sim.scan_radius = Some(4000.0);
+        sim.respawn_secs = Some(60.0);
+        // Deux monstres trop durs, et un faible à côté : une victoire de temps en temps, qui le retenait sur place.
+        for i in 0..2u32 {
+            sim.mobs.push(Mob::new(0x5000_0300 + i, Pos::new(hard.x + 300.0 * i as f32, 0.0, 0.0), 20, 6000, 12));
+        }
+        sim.mobs.push(Mob::new(0x5000_0350, Pos::new(-1500.0, 0.0, 0.0), 18, 60, 3));
+        for i in 0..6u32 {
+            sim.mobs.push(Mob::new(0x5000_0400 + i, Pos::new(calm.x - 400.0 * i as f32, 0.0, 0.0), 18, 60, 3));
+        }
+        sim.hunting_grounds = vec![calm];
+        let mut brain = Brain::new(51);
+        sim.run(&mut brain, &BotConfig { learn_from_deaths: learn, ..cfg() }, 1800.0, 0.5);
+        brain
+    };
+    let (brain, naive) = (play(true), play(false));
+    assert!(brain.stats.grounds_left >= 1 && brain.stats.deaths == 0, "{:?}", brain.stats);
+    assert!(brain.camp().is_some_and(|c| c.dist2d(calm) <= 5000.0), "{:?}", brain.camp());
+    assert!(naive.camp().is_some_and(|c| c.dist2d(calm) > 30_000.0), "sans la leçon, il reste : {:?}", naive.camp());
+    assert!(brain.stats.kills > 5 * naive.stats.kills.max(1), "{} contre {}", brain.stats.kills, naive.stats.kills);
+}

@@ -107,6 +107,9 @@ de bots qu'il mène) :
   plus, 16 lieux). Aucun terrain de chasse, aucun trajet en portail ni aucun coin de quête n'y est choisi. Le terrain
   en cours est oublié s'il est là, le voyage en cours est écarté dix minutes, et un autre terrain est cherché dès la
   résurrection.
+- **Fuites répétées** (`Caution::fled`) : trois fuites en vingt minutes à moins de 4000 unités l'une de l'autre, sans cinq
+  victoires de suite depuis la dernière, valent une mort : lieu évité, un cran de plus, autre terrain cherché aussitôt.
+  Une fuite en voyage, pendant une course ou sans munition ne compte pas.
 - **Cran de prudence** (4 au plus) : la fenêtre de niveau des proies descend d'un niveau et le bot accepte deux monstres
   de moins à la fois (au moins un). 40 victoires de suite ou un niveau gagné enlèvent un cran.
 - **Meute** (`MonsterView::pack`, réglée par `ArchBot.MaxPack`, même sans mort) : la cible et les monstres qui

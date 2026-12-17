@@ -342,6 +342,8 @@ ArchBot.MaxPack = 5
 #        monstres plus faibles et moins nombreux, un cran par mort (4 au plus),
 #        jusqu'à 40 victoires de suite ou un niveau gagné par cran. Il fuit aussi
 #        un combat qu'il est en train de perdre sans attendre FleeHpPercent.
+#        Trois fuites au même endroit en 20 minutes, sans cinq victoires de
+#        suite entre-temps, valent une mort.
 #        Défaut : 1
 
 ArchBot.LearnFromDeaths = 1

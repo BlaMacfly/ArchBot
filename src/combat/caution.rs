@@ -2,7 +2,8 @@
 //!
 //! Un bot qui meurt ne retourne pas au même endroit : le lieu est évité un temps, plus long à chaque mort au même
 //! endroit. Chaque mort ajoute aussi un cran de prudence (monstres plus faibles, moins nombreux à la fois), qu'une série
-//! de victoires ou un niveau gagné enlève.
+//! de victoires ou un niveau gagné enlève. Un terrain d'où il doit fuir encore et encore, sans y gagner entre-temps, lui
+//! apprend la même chose sans qu'il y meure.
 //!
 //! [`Pulse`] mesure sur quelques secondes les PV perdus par le bot et ceux que perdent ses agresseurs : quand le bot
 //! tombera avant eux, il fuit tout de suite au lieu d'attendre d'être à 20 % de ses PV (les monstres courent souvent plus
@@ -25,6 +26,11 @@ const SPOTS: usize = 16;
 pub const MAX_NOTCH: i32 = 4;
 /// Victoires de suite qui enlèvent un cran.
 pub const KILLS_PER_NOTCH: u32 = 40;
+/// Fuites au même endroit en [`FLEES_WITHIN`] qui en font un lieu à éviter, si le bot n'a pas gagné [`KILLS_FORGIVE`]
+/// combats de suite entre-temps.
+pub const FLEES_TO_AVOID: usize = 3;
+pub const FLEES_WITHIN: Duration = Duration::from_secs(20 * 60);
+pub const KILLS_FORGIVE: u32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Spot {
@@ -39,11 +45,31 @@ pub struct Caution {
     spots: Vec<Spot>,
     notch: i32,
     kills: u32,
+    /// Fuites récentes, et victoires depuis la dernière.
+    flees: Vec<(Pos, Instant)>,
+    since_flee: u32,
 }
 
 impl Caution {
+    /// Fuite depuis `pos` ; vrai si c'est une de trop à cet endroit : il est évité comme après une mort.
+    pub fn fled(&mut self, pos: Pos, now: Instant) -> bool {
+        self.since_flee = 0;
+        self.flees.retain(|(_, at)| now.saturating_duration_since(*at) < FLEES_WITHIN);
+        self.flees.push((pos, now));
+        if self.flees.iter().filter(|(p, _)| p.dist2d(pos) < SPOT_RADIUS).count() < FLEES_TO_AVOID {
+            return false;
+        }
+        self.learn(pos, now);
+        true
+    }
+
     /// Mort en `pos`.
     pub fn died(&mut self, pos: Pos, now: Instant) {
+        self.learn(pos, now);
+    }
+
+    fn learn(&mut self, pos: Pos, now: Instant) {
+        self.flees.retain(|(p, _)| p.dist2d(pos) >= SPOT_RADIUS);
         self.notch = (self.notch + 1).min(MAX_NOTCH);
         self.kills = 0;
         let near = self.spots.iter().position(|s| s.pos.dist2d(pos) < SPOT_RADIUS);
@@ -56,6 +82,10 @@ impl Caution {
     }
 
     pub fn killed(&mut self) {
+        self.since_flee += 1;
+        if self.since_flee >= KILLS_FORGIVE {
+            self.flees.clear();
+        }
         self.kills += 1;
         if self.kills >= KILLS_PER_NOTCH {
             self.relax();
@@ -71,7 +101,7 @@ impl Caution {
         self.notch = (self.notch - 1).max(0);
     }
 
-    /// Le lieu est près d'une mort récente.
+    /// Le lieu est près d'une mort récente, ou de fuites répétées.
     pub fn avoids(&self, at: Pos, now: Instant) -> bool {
         self.spots.iter().any(|s| now < s.until && s.pos.dist2d(at) < SPOT_RADIUS)
     }
@@ -203,6 +233,34 @@ mod tests {
             c.died(at(10_000.0 * i as f32), t1);
         }
         assert_eq!(c.spots.len(), SPOTS);
+    }
+
+    #[test]
+    fn fuites_repetees_comme_une_mort() {
+        let t0 = Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let mut c = Caution::default();
+        assert!(!c.fled(at(0.0), s(0)) && !c.fled(at(1000.0), s(60)));
+        assert!(!c.avoids(at(0.0), s(60)));
+        // Ailleurs : ne compte pas pour cet endroit.
+        assert!(!c.fled(at(20_000.0), s(90)));
+        assert!(c.fled(at(500.0), s(120)), "troisième fuite au même endroit");
+        assert!(c.avoids(at(0.0), s(120)) && !c.avoids(at(20_000.0), s(120)));
+        assert_eq!(c.notch(), 1);
+        // Le compte repart de zéro.
+        assert!(!c.fled(at(500.0), s(130)));
+        // Un terrain où il gagne entre deux fuites reste bon, et des fuites espacées ne s'ajoutent pas.
+        let mut w = Caution::default();
+        for n in 0..6 {
+            assert!(!w.fled(at(0.0), s(60 * n)));
+            for _ in 0..KILLS_FORGIVE {
+                w.killed();
+            }
+        }
+        let mut r = Caution::default();
+        for n in 0..6 {
+            assert!(!r.fled(at(0.0), s(700 * n)));
+        }
     }
 
     #[test]
