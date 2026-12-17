@@ -3,7 +3,8 @@
 ## Limitations (v0.1)
 
 - **Pas de vérification avec le client ArchLord réel** : seulement avec le client simulé d'ArchCore.
-- **Pas de test de charge mené à terme** (voir TESTS.md § 3) : aucun nombre de bots n'est garanti.
+- **Charge** : mesurée jusqu'à 200 bots sur un poste de bureau, une minute par palier (voir TESTS.md § 3). Rien n'est
+  garanti au-delà, ni sur une machine plus modeste.
 - **Marchands** : un bot autonome rachète des potions de vie (et de mana pour un lanceur de sorts) et vend son butin
   sans usage, rachète flèches ou carreaux s'il tire à l'arc ou à l'arbalète, et fait réparer son équipement porté usé
   chez un réparateur (forgeron, éleveur), et achète chez les marchands d'armes et d'armures les pièces qui valent
@@ -105,4 +106,4 @@
   boutiques et du butin.
 - Provocation par le tank (si les données l'accordent un jour), purges et résurrection des alliés.
 - Ordres compris en langage naturel (le pont Claude ne fait que répondre ; les ordres restent des mots exacts).
-- Mesures de charge intégrées (CPU du processus, mémoire) dans `/bot stats`.
+- CPU du processus et mémoire dans `/bot stats`.

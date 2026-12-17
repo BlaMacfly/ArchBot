@@ -1,5 +1,15 @@
 # Journal des versions
 
+## Non publié — 2026-12-17 (mesure de charge)
+
+- **`/bot stats` dit où passe le temps** : une ligne « Étapes » donne, pour les huit étapes les plus longues du tour d'IA
+  (recherche de terrains, perception, pensée, marchand, chaque sorte d'action…), la durée moyenne, la plus longue et le
+  nombre.
+- **Ventes étalées** : un bot vend cinq objets par tour d'IA au lieu de vider son sac d'un coup. Chaque vente est une
+  écriture en base, et un sac plein (plus de cent objets parfois) faisait attendre tous les joueurs plusieurs dixièmes de
+  seconde. Attaqué, il arrête de vendre.
+- Essai jusqu'à 200 bots : 31 ms par tour en moyenne, 83 ms au plus (un tour toutes les 500 ms).
+
 ## Non publié — 2026-12-17 (fuites répétées)
 
 - **Un bot retient ses fuites** (`ArchBot.LearnFromDeaths`) : trois fuites au même endroit en vingt minutes, sans cinq

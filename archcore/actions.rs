@@ -113,7 +113,8 @@ pub async fn execute(world: &World, st: &mut WorldState, sid: u32, action: Actio
         Action::ScrollBack => super::scrolls::back(world, st, sid).await?,
         Action::HarvestBegin(corpse) => super::quests::harvest_begin(world, st, sid, corpse),
         Action::HarvestEnd(corpse) => super::quests::harvest_end(world, st, sid, corpse).await?,
-        Action::Shop { hp_potions, mp_potions, ammo } => super::merchant::shop(world, st, sid, hp_potions, mp_potions, ammo).await?,
+        // Étalé sur plusieurs tours par le gestionnaire (`merchant::shop`).
+        Action::Shop { .. } => {}
         Action::Note(text) => {
             if let Some(p) = st.players.get(&sid) {
                 debug!("[archbot] {} : {text}", p.ch.name);

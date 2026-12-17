@@ -254,7 +254,9 @@ autonome (`Perception::merchant`) le plus proche qui vend une potion qu'il peut 
 d'objets sans usage du sac (`SelfView::junk_items`) exclut potions, parchemins, pierres, consommables, objets de
 quête, d'événement ou de la boutique payante, montures, objets verrouillés ou proposés à l'échange, et l'équipement
 meilleur que celui porté. `Action::Shop` rejoue les paquets du client (0x32 : ouverture, ventes, achats, fermeture) :
-prix, taxe de la région, portée du PNJ et place dans le sac sont ceux du serveur. L'achat prend la potion qui rend le
+prix, taxe de la région, portée du PNJ et place dans le sac sont ceux du serveur. Les ventes s'étalent : cinq objets par
+tour d'IA (`SALES_PER_TICK`), le bot restant sur place d'un tour à l'autre (`BotEntry::visit`), car chaque vente est une
+écriture en base faite sous le verrou du monde ; attaqué, il passe tout de suite aux achats. L'achat prend la potion qui rend le
 plus et que le bot peut boire, pour 60 % de son argent au plus.
 
 **Équipement** (`ArchBot.BuyGear`, `archcore/gear.rs`). L'adaptateur recense au premier tour les PNJ dont la boutique

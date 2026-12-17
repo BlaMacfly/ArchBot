@@ -83,9 +83,26 @@ Lecture :
   50 exploring, 24 combat, 1 fleeing, 2 recovering, 7 looting), 227 ramassages et 84 monstres tués en une
   minute. Aucune mort de bot pendant la mesure (niveaux 1 à 5 face à des monstres de niveau proche).
 
+Seconde mesure, 17 décembre 2026 (ArchCore `aa56905`, mêmes réglages, `MaxBots = 250`, paliers 25, 50, 100 et 200), avant
+et après l'étalement des ventes :
+
+| Bots | Tour d'IA avant : moyenne / maximum | Tour d'IA après : moyenne / maximum | Monstres tués après |
+|---|---|---|---|
+| 25 | 18,8 / 478 ms | 10,0 / 35 ms | 63 |
+| 50 | 15,2 / 43 ms | 23,3 / 69 ms | 116 |
+| 100 | 21,7 / 195 ms | 31,7 / 73 ms | 175 |
+| 200 | 26,5 / 92 ms | 31,3 / 83 ms | 251 |
+
+Le tour le plus long baisse ; la moyenne, non : le travail est réparti, pas supprimé, et dépend surtout de ce que font les
+bots pendant la minute (13 passages chez le marchand au palier 50). À 200 bots, l'IA tient le verrou du monde 6 % du temps
+et chaque bot pense toutes les deux secondes (`BotsPerTick = 50`). Les étapes les plus longues sont des écritures en base
+(quête rendue 58 ms, marchand 31 ms) et la recherche d'un long trajet (48 ms). Les bots de l'essai débutent : leurs sacs
+sont presque vides. Avec 20 bots avancés pendant 30 min, le tour le plus long passe de 1290 à 214 ms, dont 183 ms
+pour le recensement du premier tour. 0 erreur.
+
 Ce qui n'est **pas** mesuré : l'effet de vrais clients connectés en nombre (le trafic sortant vers les
 clients qui voient les bots), un serveur plus modeste qu'un poste de bureau, des bots de haut niveau avec de
-nombreuses compétences, plus de 100 bots.
+nombreuses compétences, plus de 200 bots.
 
 ## 3 bis. Essai sur serveur réel du 9 novembre 2026 (ArchCore `6b1bf96`) — **PASS**
 

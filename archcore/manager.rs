@@ -54,6 +54,8 @@ pub struct BotEntry {
     pub portal_routes: Vec<archbot::world::PortalRoute>,
     /// Aucun terrain de son niveau à `MaxTravelUnits` à pied.
     pub lost: bool,
+    /// Passage en cours chez un marchand : il reste sur place le temps de vendre.
+    pub visit: Option<merchant::Visit>,
     /// Quête de chasse proposée au moteur (refaite avec les terrains de chasse).
     pub quest_offer: Option<archbot::world::QuestOffer>,
     /// Quêtes prises, rendues et abandonnées déjà comptées.
@@ -220,7 +222,7 @@ impl Manager {
         let home = if row.home == Vec3::default() { st.players.get(&sid).map(|p| perception::to_pos(p.ch.pos())).unwrap_or_default() } else { perception::to_pos(row.home) };
         let session_end = archbot::population::session_length(&mut self.rng, self.cfg.rotation_minutes).map(|d| now + d);
         let (cid, name) = (row.character_id, row.name.clone());
-        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), lost: false, quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, ways_out_seen: 0, grounds_left_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
+        self.bots.insert(sid, BotEntry { cid, name: name.clone(), brain: Brain::new(cid as u64), home, entered_at: now, session_end, counted: (0, 0, 0, 0), row, grounds: Vec::new(), grounds_for: None, merchant: None, repairer: None, gear: None, portal_routes: Vec::new(), lost: false, visit: None, quest_offer: None, quests_seen: (0, 0, 0), relocations_seen: 0, ways_out_seen: 0, grounds_left_seen: 0, shops_seen: 0, repairs_seen: 0, portal_trips_seen: 0, heals_seen: 0, buffs_seen: 0 });
         self.metrics.spawned += 1;
         info!("[archbot] {name} entre en jeu (session #{sid}, {} bot(s))", self.bots.len());
         Ok(Some(sid))
@@ -338,7 +340,10 @@ impl Manager {
         }
         // Population autonome.
         if self.cfg.autonomous && self.autonomous_count() < self.target_population && self.bots.len() < self.cfg.max_bots && self.pacer.take(now) {
-            match self.spawn_one(world, st).await {
+            let t = Instant::now();
+            let entered = self.spawn_one(world, st).await;
+            self.metrics.record_phase("entrée", t.elapsed());
+            match entered {
                 Ok(_) => {}
                 Err(e) => {
                     self.metrics.record_error();
@@ -407,7 +412,11 @@ impl Manager {
             }
         }
         // Groupes de bots : fins, départs, nouveaux groupes (toutes les 30 s).
+        let t = Instant::now();
         super::bot_parties::update(&world.ctx, st, self, now);
+        self.metrics.record_phase("groupes", t.elapsed());
+        let t = Instant::now();
+        let first = self.cfg.hunting_grounds && self.grounds.is_none();
         // Pensée : une tranche des bots par tour.
         let mut sids: Vec<u32> = self.bots.keys().copied().collect();
         sids.sort_unstable();
@@ -450,6 +459,9 @@ impl Manager {
             info!("[archbot] {} PNJ de quête et {from_objects} objet(s) du monde qui donnent ou reprennent des quêtes, {} quête(s) à la portée des bots, {} objet(s) du monde où ramasser, {} objet(s) de quête en boutique", b.givers.len() - from_objects, b.suitable.len(), b.objects.len(), b.vendors.len());
             self.quests = Some(b);
         }
+        if first {
+            self.metrics.record_phase("recensement", t.elapsed());
+        }
         let mut thought = 0usize;
         for (i, sid) in sids.into_iter().enumerate() {
             if (i as u64) % slices != my_slice {
@@ -459,6 +471,23 @@ impl Manager {
                 Some(e) => (e.home, e.brain.companion().map(|c| c.master)),
                 None => continue,
             };
+            if let Some(mut visit) = self.bots.get(&sid).and_then(|e| e.visit) {
+                let t = Instant::now();
+                let done = merchant::shop(world, st, sid, &mut visit).await.unwrap_or_else(|e| {
+                    self.metrics.record_error();
+                    warn!("[archbot] #{sid} chez le marchand : {e:#}");
+                    true
+                });
+                self.metrics.record_phase("marchand", t.elapsed());
+                if let Some(e) = self.bots.get_mut(&sid) {
+                    e.visit = (!done).then_some(visit);
+                }
+                if !done {
+                    continue;
+                }
+            }
+            let t = Instant::now();
+            let mut searched = false;
             // Compagnon : marchands et réparateur proches seulement (`ArchBot.CompanionErrands`), refaits toutes les 15 s
             // (il se déplace avec son maître).
             if let (Some(e), Some(pl)) = (self.bots.get_mut(&sid), st.players.get(&sid)) {
@@ -468,6 +497,7 @@ impl Manager {
                     e.repairer = self.repairers.as_ref().and_then(|r| r.nearest(perception::to_pos(pl.ch.pos()), reach));
                     e.gear = self.gear_shops.as_ref().filter(|_| self.cfg.companion_buy_gear).and_then(|g| g.for_player(&world.ctx, pl, reach));
                     e.grounds_for = Some((pl.ch.level, now));
+                    searched = true;
                 }
             }
             // Terrains de chasse de son niveau (bots autonomes), refaits à chaque niveau gagné et chaque minute.
@@ -499,8 +529,13 @@ impl Manager {
                     }
                     e.quest_offer = self.quests.as_ref().and_then(|b| b.offer(&world.ctx, pl, self.cfg.max_travel_units, above));
                     e.grounds_for = Some((pl.ch.level, now));
+                    searched = true;
                 }
             }
+            if searched {
+                self.metrics.record_phase("recherche", t.elapsed());
+            }
+            let t = Instant::now();
             let actions = {
                 let Some(mut p) = perception::build(&world.ctx, st, sid, home, master, &self.cfg, now, &terrain) else { continue };
                 if master.is_some() && self.cfg.companion_errands {
@@ -541,15 +576,28 @@ impl Manager {
                 if !p.real_player_near && !danger && self.cfg.far_tick_divisor > 1 && (self.tick / slices) % self.cfg.far_tick_divisor as u64 != 0 {
                     continue;
                 }
+                self.metrics.record_phase("perception", t.elapsed());
+                let t = Instant::now();
                 let e = self.bots.get_mut(&sid).unwrap();
-                e.brain.think(&p, &self.cfg)
+                let out = e.brain.think(&p, &self.cfg);
+                self.metrics.record_phase("pensée", t.elapsed());
+                out
             };
             thought += 1;
             for a in actions {
+                if let archbot::Action::Shop { hp_potions, mp_potions, ammo } = a {
+                    self.metrics.record_action(a.kind());
+                    if let Some(e) = self.bots.get_mut(&sid) {
+                        e.visit = Some(merchant::Visit { hp: hp_potions, mp: mp_potions, ammo, ..Default::default() });
+                    }
+                    continue;
+                }
+                let (kind, t) = (a.kind(), Instant::now());
                 if let Err(e) = actions::execute(world, st, sid, a, &mut self.metrics, self.cfg.debug, self.quests.as_ref()).await {
                     self.metrics.record_error();
                     warn!("[archbot] #{sid} : {e:#}");
                 }
+                self.metrics.record_phase(kind, t.elapsed());
             }
             if let Some(e) = self.bots.get_mut(&sid) {
                 let s = e.brain.stats;

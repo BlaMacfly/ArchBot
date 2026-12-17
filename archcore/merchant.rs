@@ -4,7 +4,8 @@
 //! Le passage rejoue les paquets du client (AgcmEventNPCTrade, 0x32) : ouverture de la boutique (op 0), vente de
 //! chaque objet sans usage (op 3), achat des potions et des munitions de l'arme tenue (op 2), puis fermeture. Prix, taxe de la région, portée du PNJ,
 //! place dans le sac, objets verrouillés ou de quête : les règles de `npc_trade.rs` s'appliquent, le bot n'en contourne
-//! aucune.
+//! aucune. Les ventes s'étalent sur plusieurs tours d'IA : chacune est une écriture en base, et un sac plein vendu d'un
+//! coup ferait attendre tout le monde.
 
 use super::perception::to_pos;
 use crate::world::npc_trade::{self, trade_op};
@@ -14,11 +15,14 @@ use crate::info;
 use archbot::world::{MerchantView, Pos};
 use archcore_net::schema::{self, mini};
 use archcore_net::{build_mini, build_packet, decode_packet, Fields};
+use std::time::Instant;
 
 /// Distance au plus du PNJ pour commercer (`range::NPC_TRADE`, 600, plus la marge du serveur).
 pub const SHOP_RANGE: f64 = 650.0;
 /// Part de l'argent du bot qu'un achat de potions peut dépenser.
 const SPEND_SHARE: f64 = 0.6;
+/// Objets vendus au plus par tour d'IA.
+const SALES_PER_TICK: usize = 5;
 /// Un archer qui n'a plus de munitions cherche un marchand qui en vend jusqu'à ce multiple de `MaxTravelUnits` : sans
 /// elles, il ne peut plus chasser.
 const EMPTY_QUIVER_REACH: f64 = 3.0;
@@ -252,14 +256,26 @@ pub fn trade_packet(fields: Fields) -> anyhow::Result<archcore_net::Packet> {
     Ok(decode_packet(s, &build_packet(s, &fields))?)
 }
 
+/// Passage en cours chez un marchand : ce qu'il veut acheter (potions de vie, de mana, munitions) et ce qu'il a déjà vendu.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Visit {
+    pub hp: u32,
+    pub mp: u32,
+    pub ammo: u32,
+    pub sold: usize,
+    pub earned: u64,
+}
+
 /// Passage chez le marchand à portée : vend le butin sans usage, puis achète `hp` potions de vie et `mp` de mana au
 /// plus (la meilleure que le bot peut boire et payer, 60 % de son argent au plus), et `ammo` munitions de l'arme tenue
-/// (60 % de ce qui reste au plus). Rien si aucun marchand n'est à portée.
-pub async fn shop(world: &World, st: &mut WorldState, sid: u32, hp: u32, mp: u32, ammo: u32) -> anyhow::Result<()> {
+/// (60 % de ce qui reste au plus). Rien si aucun marchand n'est à portée. Rend faux tant qu'il reste à vendre : à rappeler
+/// au tour suivant.
+pub async fn shop(world: &World, st: &mut WorldState, sid: u32, visit: &mut Visit) -> anyhow::Result<bool> {
+    let Visit { hp, mp, ammo, .. } = *visit;
     let ctx = &world.ctx;
-    let Some(p) = st.players.get(&sid) else { return Ok(()) };
+    let Some(p) = st.players.get(&sid) else { return Ok(true) };
     if p.dead || !p.in_game {
-        return Ok(());
+        return Ok(true);
     }
     let at = p.ch.pos();
     let name = p.ch.name.clone();
@@ -274,7 +290,7 @@ pub async fn shop(world: &World, st: &mut WorldState, sid: u32, hp: u32, mp: u32
         .map(|(_, n)| n);
     let Some(npc) = near else {
         info!("[archbot] {name} : aucun marchand à portée");
-        return Ok(());
+        return Ok(true);
     };
     let event = npc.events.iter().find(|e| e.function == event_function::NPC_TRADE).expect("fonction de boutique");
     let base = Fields::new(&mini::EVENT_BASE).with(0, 3).with(1, npc.cid).with(2, event.event_id).with(3, event_function::NPC_TRADE);
@@ -282,15 +298,24 @@ pub async fn shop(world: &World, st: &mut WorldState, sid: u32, hp: u32, mp: u32
     npc_trade::on_packet(ctx, st, sid, &trade_packet(Fields::new(s).with(0, build_mini(&mini::EVENT_BASE, &base)).with(1, trade_op::ITEM))?).await?;
     if st.players.get(&sid).is_none_or(|p| p.shop.is_none()) {
         info!("[archbot] {name} : la boutique de {} ne s'ouvre pas", npc.name);
-        return Ok(());
+        return Ok(true);
     }
-    // Vente.
+    // Vente : une partie du sac par tour ; attaqué, il garde le reste pour une autre fois.
     let money_before = st.players[&sid].ch.money;
-    let sold = junk(ctx, st, sid);
-    for &iid in &sold {
+    let hurried = Instant::now() < st.players[&sid].timers.combat_until;
+    let to_sell = if hurried { Vec::new() } else { junk(ctx, st, sid) };
+    for &iid in to_sell.iter().take(SALES_PER_TICK) {
         npc_trade::on_packet(ctx, st, sid, &trade_packet(Fields::new(s).with(1, trade_op::SELL).with(3, iid))?).await?;
     }
-    let earned = st.players[&sid].ch.money.saturating_sub(money_before);
+    let kept = to_sell.iter().filter(|iid| st.players[&sid].inventory.get(**iid).is_some()).count();
+    visit.sold += to_sell.len() - kept;
+    visit.earned += st.players[&sid].ch.money.saturating_sub(money_before);
+    // Encore à vendre (et la vente avance) : la suite au prochain tour.
+    if to_sell.len() > SALES_PER_TICK && kept < to_sell.len() {
+        npc_trade::close(st, sid);
+        return Ok(false);
+    }
+    let (sold, earned) = (visit.sold, visit.earned);
     // Achat : pour chaque sorte, la potion qui rend le plus que le bot peut boire.
     let mut bought = Vec::new();
     for (want, mana) in [(hp, false), (mp, true)] {
@@ -349,8 +374,8 @@ pub async fn shop(world: &World, st: &mut WorldState, sid: u32, hp: u32, mp: u32
     info!(
         "[archbot] {name} chez {} : {} objet(s) vendu(s) pour {earned}, achat : {}",
         npc.name,
-        sold.len(),
+        sold,
         if bought.is_empty() { "rien".to_string() } else { bought.join(", ") }
     );
-    Ok(())
+    Ok(true)
 }
